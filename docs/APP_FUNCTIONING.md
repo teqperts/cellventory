@@ -151,16 +151,15 @@ npm test
 
 ### EAS profiles and OTA updates
 
-[`eas.json`](../eas.json) defines three Android release profiles:
+[`eas.json`](../eas.json) defines two Android release profiles:
 
-- `development` — internal distribution, `development` update channel, APK.
-- `preview` — internal distribution, `preview` update channel, APK.
+- `preview` — internal distribution, `preview` update channel (labeled `Beta`), APK.
 - `production` — `production` update channel and automatic version increment.
 
 An OTA update can publish JavaScript and compatible assets to a channel, for example:
 
 ```bash
-npx eas update --channel development --message "Describe the update" --platform android
+npx eas update --channel preview --message "Describe the update" --platform android
 ```
 
 The installed app must be built for a compatible runtime and channel. The runtime version follows the app version in `app.json`. OTA cannot add or change native code, native dependencies, permissions, or native configuration; those changes require a new EAS build and installation. The app checks for updates through `expo-updates`, and presents an update prompt when one is available.

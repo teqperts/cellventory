@@ -1,7 +1,6 @@
 const appJson = require('./app.json');
 
 const PROFILE_VERSIONS = {
-  development: '1.0.0.0',
   preview: '1.0.0.0',
   production: appJson.expo.version || '1.0.0',
 };
@@ -14,7 +13,7 @@ module.exports = ({ config }) => {
   const variant = (
     process.env.EXPO_PUBLIC_APP_VARIANT ||
     process.env.EAS_BUILD_PROFILE ||
-    'development'
+    'preview'
   )
     .trim()
     .toLowerCase();
