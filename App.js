@@ -3,7 +3,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import * as SplashScreen from 'expo-splash-screen';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, Image, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { auth } from './config/firebase';
@@ -195,10 +195,8 @@ export default function App() {
   }, [refreshAuthGate]);
 
   useEffect(() => {
-    if (loaded) {
-      SplashScreen.hideAsync().catch(() => {});
-    }
-  }, [loaded]);
+    SplashScreen.hideAsync().catch(() => {});
+  }, []);
 
   useEffect(() => {
     const appStateSubscription = AppState.addEventListener('change', (nextState) => {
@@ -232,8 +230,23 @@ export default function App() {
 
   if (!loaded) {
     return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.background }}>
-        <ActivityIndicator size="large" color={colors.primary} />
+      <View style={{ flex: 1, backgroundColor: colors.background }}>
+        <Image
+          source={require('./assets/splash.png')}
+          style={{ width: '100%', height: '100%' }}
+          resizeMode="cover"
+        />
+        <View
+          style={{
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            top: '62%',
+            alignItems: 'center',
+          }}
+        >
+          <ActivityIndicator size="large" color={colors.primary} />
+        </View>
       </View>
     );
   }

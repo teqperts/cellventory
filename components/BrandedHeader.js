@@ -36,7 +36,7 @@ export default function BrandedHeader({ showSignOut = false }) {
           <Image
             source={require('../assets/header-logo.png')}
             style={styles.logo}
-            resizeMode="contain"
+            resizeMode="cover"
             accessibilityLabel="Cellventory by teqperts"
           />
           {appInfo.stage ? (
@@ -104,9 +104,11 @@ const styles = StyleSheet.create({
     marginRight: 10,
   },
   logo: {
-    width: 122,
-    height: 44,
-    tintColor: colors.primary,
+    width: 120,
+    height: 46,
+    borderRadius: borderRadius.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   betaPill: {
     marginLeft: 6,
