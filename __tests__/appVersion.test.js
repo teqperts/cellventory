@@ -102,12 +102,12 @@ describe('appVersion metadata helpers', () => {
 
     it('falls back to EXPO_PUBLIC_APP_VARIANT and EXPO_PUBLIC_APP_VERSION when expo-updates is empty', () => {
       process.env.EXPO_PUBLIC_APP_VARIANT = 'preview';
-      process.env.EXPO_PUBLIC_APP_VERSION = '1.0.0.0';
+      process.env.EXPO_PUBLIC_APP_VERSION = '1.0.0';
 
       const info = getAppUpdateInfo({ channel: null, manifest: null });
       expect(info.stage).toBe('Beta');
-      expect(info.version).toBe('1.0.0.0');
-      expect(info.versionLabel).toBe('v1.0.0.0 Beta');
+      expect(info.version).toBe('1.0.0');
+      expect(info.versionLabel).toBe('v1.0.0 Beta');
     });
 
     it('prefers manifest expoClient.version over EXPO_PUBLIC_APP_VERSION', () => {
@@ -126,10 +126,10 @@ describe('appVersion metadata helpers', () => {
       delete process.env.EXPO_PUBLIC_APP_VERSION;
 
       delete process.env.EXPO_PUBLIC_APP_VARIANT;
-      expect(resolveConfig({}).version).toBe('1.0.0.0');
+      expect(resolveConfig({}).version).toBe('1.0.0');
 
       process.env.EXPO_PUBLIC_APP_VARIANT = 'preview';
-      expect(resolveConfig({}).version).toBe('1.0.0.0');
+      expect(resolveConfig({}).version).toBe('1.0.0');
 
       process.env.EXPO_PUBLIC_APP_VARIANT = 'production';
       expect(resolveConfig({}).version).toBe('1.0.0');
