@@ -227,7 +227,9 @@ const styles = StyleSheet.create({
     width: 80,
     height: 80,
     borderRadius: 40,
-    backgroundColor: '#EEF2FF',
+    backgroundColor: colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 20,
@@ -322,7 +324,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     width: 28,
     height: 28,
-    borderColor: '#38BDF8', // Cyan glowing border
+    borderColor: colors.primary,
   },
   cornerTL: {
     top: 0,
@@ -385,7 +387,7 @@ const styles = StyleSheet.create({
   },
   codeText: {
     fontWeight: '700',
-    color: '#38BDF8',
+    color: colors.primary,
   },
   manualEntryBtn: {
     backgroundColor: 'rgba(255, 255, 255, 0.12)',

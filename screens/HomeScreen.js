@@ -338,8 +338,8 @@ export default function HomeScreen() {
               value={stats.dueToday}
               icon="truck"
               highlight={stats.dueToday > 0}
-              highlightColor="#EA580C"
-              highlightBg="#FFF7ED"
+              highlightColor={colors.lowStock}
+              highlightBg={colors.lowStockBg}
               onPress={() => navigation.navigate('Jobs')}
             />
             <StatBox
@@ -366,7 +366,7 @@ export default function HomeScreen() {
             onPress={() => setScannerVisible(true)}
           >
             <View style={styles.scannerBannerIconWrap}>
-              <Feather name="maximize" size={18} color="#FFFFFF" />
+              <Feather name="maximize" size={18} color={colors.primary} />
             </View>
             <View style={styles.scannerBannerTextWrap}>
               <View style={styles.scannerBannerTitleRow}>
@@ -463,8 +463,8 @@ export default function HomeScreen() {
                       activeOpacity={0.8}
                       onPress={() => handleMarkDelivered(delivery)}
                     >
-                      <Feather name="check" size={14} color="#FFFFFF" style={{ marginRight: 4 }} />
-                      <Text style={styles.btnActionText}>Delivered</Text>
+                      <Feather name="check" size={14} color={colors.textInverse} style={{ marginRight: 4 }} />
+                      <Text style={[styles.btnActionText, { color: colors.textInverse }]}>Delivered</Text>
                     </TouchableOpacity>
                   </View>
                 </TouchableOpacity>
@@ -472,7 +472,7 @@ export default function HomeScreen() {
             })
           ) : (
             <View style={styles.emptyDeliveryBox}>
-              <Feather name="check-circle" size={26} color="#10B981" style={{ marginBottom: 6 }} />
+              <Feather name="check-circle" size={26} color={colors.inStock} style={{ marginBottom: 6 }} />
               <Text style={styles.emptyDeliveryTitle}>No deliveries scheduled for today 🎉</Text>
               <Text style={styles.emptyDeliverySub}>
                 All logged devices are either delivered or scheduled for future dates.
@@ -483,7 +483,7 @@ export default function HomeScreen() {
           {/* SECTION 2: Next Actions & Suggestions */}
           <View style={[styles.sectionHeaderRow, { marginTop: 18 }]}>
             <View style={styles.sectionTitleRow}>
-              <Feather name="zap" size={16} color="#D97706" style={{ marginRight: 6 }} />
+              <Feather name="zap" size={16} color={colors.lowStock} style={{ marginRight: 6 }} />
               <Text style={styles.sectionTitle}>Next Actions & Suggestions</Text>
             </View>
           </View>
@@ -500,7 +500,7 @@ export default function HomeScreen() {
                 >
                   <View style={styles.actionCardHeader}>
                     <View style={styles.actionIconWrapOverdue}>
-                      <Feather name="clock" size={14} color="#DC2626" />
+                      <Feather name="clock" size={14} color={colors.outOfStock} />
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.actionCardTitle}>Overdue Repair: {repair.name}</Text>
@@ -516,7 +516,7 @@ export default function HomeScreen() {
                       onPress={() => handleWhatsAppOverdue(repair)}
                       activeOpacity={0.8}
                     >
-                      <FontAwesome5 name="whatsapp" size={12} color="#16A34A" style={{ marginRight: 5 }} />
+                      <FontAwesome5 name="whatsapp" size={12} color={colors.inStock} style={{ marginRight: 5 }} />
                       <Text style={styles.actionBtnSecondaryText}>WhatsApp Update</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
@@ -540,7 +540,7 @@ export default function HomeScreen() {
                 >
                   <View style={styles.actionCardHeader}>
                     <View style={styles.actionIconWrapInquiry}>
-                      <Feather name="message-square" size={14} color="#D97706" />
+                      <Feather name="message-square" size={14} color={colors.lowStock} />
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.actionCardTitle}>Enquiry Follow-up: {inquiry.name}</Text>
@@ -558,7 +558,7 @@ export default function HomeScreen() {
                         onPress={() => handleWhatsAppInquiryFollowUp(inquiry)}
                         activeOpacity={0.8}
                       >
-                        <FontAwesome5 name="whatsapp" size={12} color="#16A34A" style={{ marginRight: 5 }} />
+                        <FontAwesome5 name="whatsapp" size={12} color={colors.inStock} style={{ marginRight: 5 }} />
                         <Text style={styles.actionBtnSecondaryText}>1-Tap Follow-Up</Text>
                       </TouchableOpacity>
                     )}
@@ -578,7 +578,7 @@ export default function HomeScreen() {
                 <View key={`stock-${stock.id}`} style={styles.actionCardStock}>
                   <View style={styles.actionCardHeader}>
                     <View style={styles.actionIconWrapStock}>
-                      <Feather name="alert-triangle" size={14} color="#DC2626" />
+                      <Feather name="alert-triangle" size={14} color={colors.outOfStock} />
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.actionCardTitle}>Reorder Stock: {stock.name}</Text>
@@ -601,7 +601,7 @@ export default function HomeScreen() {
             </View>
           ) : (
             <View style={styles.emptyDeliveryBox}>
-              <Feather name="smile" size={26} color="#3B82F6" style={{ marginBottom: 6 }} />
+              <Feather name="smile" size={26} color={colors.primary} style={{ marginBottom: 6 }} />
               <Text style={styles.emptyDeliveryTitle}>Everything Caught Up!</Text>
               <Text style={styles.emptyDeliverySub}>
                 No pending customer follow-ups or critical low-stock items at this moment.
@@ -629,7 +629,7 @@ export default function HomeScreen() {
         activeOpacity={0.85}
         accessibilityLabel="Add Customer Entry"
       >
-        <Feather name="plus" size={24} color="#FFFFFF" />
+        <Feather name="plus" size={24} color={colors.textInverse} />
       </TouchableOpacity>
 
       <QuickCustomerEntryModal
@@ -660,7 +660,7 @@ function StatBox({
         styles.statBox,
         highlight && {
           backgroundColor: highlightBg || colors.lowStockBg,
-          borderColor: highlightColor || '#FDE68A',
+          borderColor: highlightColor || colors.borderStrong,
         },
       ]}
       activeOpacity={0.7}
@@ -793,7 +793,9 @@ const styles = StyleSheet.create({
   scannerBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#0F172A',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
     borderRadius: borderRadius.lg,
     padding: 12,
     marginBottom: 14,
@@ -803,7 +805,9 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: colors.teqperts,
+    backgroundColor: colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 12,
@@ -820,25 +824,25 @@ const styles = StyleSheet.create({
   scannerBannerTitle: {
     fontSize: 14,
     fontWeight: '800',
-    color: '#FFFFFF',
+    color: colors.textPrimary,
   },
   smartTag: {
-    backgroundColor: 'rgba(255, 122, 0, 0.2)',
+    backgroundColor: colors.surfaceElevated,
     paddingHorizontal: 6,
     paddingVertical: 1,
     borderRadius: 4,
     borderWidth: 1,
-    borderColor: 'rgba(255, 122, 0, 0.4)',
+    borderColor: colors.borderStrong,
   },
   smartTagText: {
-    color: '#FF7A00',
+    color: colors.primary,
     fontSize: 9,
     fontWeight: '800',
     letterSpacing: 0.5,
   },
   scannerBannerSub: {
     fontSize: 11,
-    color: '#94A3B8',
+    color: colors.textSecondary,
     marginTop: 2,
   },
   sectionHeaderRow: {
@@ -895,20 +899,20 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.sm,
   },
   statusPillReady: {
-    backgroundColor: '#DCFCE7',
+    backgroundColor: colors.inStockBg,
   },
   statusPillProgress: {
-    backgroundColor: '#FEF3C7',
+    backgroundColor: colors.lowStockBg,
   },
   statusPillText: {
     fontSize: 11,
     fontWeight: '700',
   },
   statusPillTextReady: {
-    color: '#15803D',
+    color: colors.inStock,
   },
   statusPillTextProgress: {
-    color: '#B45309',
+    color: colors.lowStock,
   },
   deliveryNotes: {
     fontSize: 12,
@@ -936,8 +940,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#F1F5F9',
-    borderColor: '#CBD5E1',
+    backgroundColor: colors.surfaceElevated,
+    borderColor: colors.border,
     borderWidth: 1,
     paddingVertical: 8,
     paddingHorizontal: 8,
@@ -991,24 +995,24 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   actionCardInquiry: {
-    backgroundColor: '#FFFBEB',
-    borderColor: '#FDE68A',
+    backgroundColor: colors.surface,
+    borderColor: colors.borderStrong,
     borderWidth: 1,
     borderRadius: borderRadius.md,
     padding: 12,
     ...shadows.card,
   },
   actionCardOverdue: {
-    backgroundColor: '#FEF2F2',
-    borderColor: '#FECACA',
+    backgroundColor: colors.surface,
+    borderColor: colors.borderStrong,
     borderWidth: 1,
     borderRadius: borderRadius.md,
     padding: 12,
     ...shadows.card,
   },
   actionCardStock: {
-    backgroundColor: '#FFF1F2',
-    borderColor: '#FECDD3',
+    backgroundColor: colors.surface,
+    borderColor: colors.borderStrong,
     borderWidth: 1,
     borderRadius: borderRadius.md,
     padding: 12,
@@ -1023,7 +1027,7 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: '#FEF3C7',
+    backgroundColor: colors.lowStockBg,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 10,
@@ -1032,7 +1036,7 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: '#FEE2E2',
+    backgroundColor: colors.outOfStockBg,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 10,
@@ -1041,7 +1045,7 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: '#FFE4E6',
+    backgroundColor: colors.outOfStockBg,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 10,
@@ -1064,15 +1068,15 @@ const styles = StyleSheet.create({
   actionBtnSecondary: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderColor: '#CBD5E1',
+    backgroundColor: colors.surfaceElevated,
+    borderColor: colors.border,
     borderWidth: 1,
     paddingVertical: 6,
     paddingHorizontal: 10,
     borderRadius: borderRadius.sm,
   },
   actionBtnSecondaryText: {
-    color: '#16A34A',
+    color: colors.inStock,
     fontSize: 12,
     fontWeight: '700',
   },
@@ -1083,7 +1087,7 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.sm,
   },
   actionBtnPrimaryText: {
-    color: '#FFFFFF',
+    color: colors.textInverse,
     fontSize: 12,
     fontWeight: '700',
   },

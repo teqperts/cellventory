@@ -113,7 +113,7 @@ export default function EditItemScreen({ route, navigation }) {
               onPress={() => setScannerVisible(true)}
               activeOpacity={0.8}
             >
-              <Feather name="camera" size={16} color="#FFFFFF" />
+              <Feather name="camera" size={16} color={colors.textInverse} />
               <Text style={styles.scanBtnText}>Scan</Text>
             </TouchableOpacity>
           </View>
@@ -234,12 +234,12 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   scanBtnText: {
-    color: '#FFFFFF',
+    color: colors.textInverse,
     fontSize: 14,
     fontWeight: '700',
   },
   button: {
-    backgroundColor: colors.accent,
+    backgroundColor: colors.primary,
     paddingVertical: 15,
     borderRadius: borderRadius.md,
     alignItems: 'center',

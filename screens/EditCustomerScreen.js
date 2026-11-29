@@ -227,7 +227,7 @@ export default function EditCustomerScreen({ route }) {
                 onPress={() => setScannerVisible(true)}
                 activeOpacity={0.8}
               >
-                <Feather name="camera" size={16} color="#FFFFFF" />
+                <Feather name="camera" size={16} color={colors.textInverse} />
                 <Text style={styles.scanBtnText}>Scan</Text>
               </TouchableOpacity>
             </View>
@@ -243,7 +243,7 @@ export default function EditCustomerScreen({ route }) {
                 <Feather
                   name={imeiValidation.valid ? 'check-circle' : 'alert-circle'}
                   size={14}
-                  color={imeiValidation.valid ? '#059669' : '#D97706'}
+                  color={imeiValidation.valid ? colors.inStock : colors.lowStock}
                 />
                 <Text
                   style={[
@@ -459,17 +459,17 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   recommendedBadge: {
-    backgroundColor: '#EFF6FF',
+    backgroundColor: colors.surfaceElevated,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: borderRadius.sm,
     borderWidth: 1,
-    borderColor: '#BFDBFE',
+    borderColor: colors.borderStrong,
   },
   recommendedBadgeText: {
     fontSize: 10,
     fontWeight: '700',
-    color: '#1D4ED8',
+    color: colors.primary,
   },
   imeiInputRow: {
     flexDirection: 'row',
@@ -492,7 +492,7 @@ const styles = StyleSheet.create({
     ...shadows.card,
   },
   scanBtnText: {
-    color: '#FFFFFF',
+    color: colors.textInverse,
     fontWeight: '700',
     fontSize: 14,
   },
@@ -507,13 +507,13 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   imeiStatusValid: {
-    backgroundColor: '#ECFDF5',
-    borderColor: '#A7F3D0',
+    backgroundColor: colors.inStockBg,
+    borderColor: colors.borderStrong,
     borderWidth: 1,
   },
   imeiStatusInvalid: {
-    backgroundColor: '#FFFBEB',
-    borderColor: '#FDE68A',
+    backgroundColor: colors.lowStockBg,
+    borderColor: colors.borderStrong,
     borderWidth: 1,
   },
   imeiStatusText: {
@@ -522,10 +522,10 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   imeiStatusTextValid: {
-    color: '#065F46',
+    color: colors.inStock,
   },
   imeiStatusTextInvalid: {
-    color: '#92400E',
+    color: colors.lowStock,
   },
   statusChipsRow: {
     flexDirection: 'row',
@@ -536,9 +536,9 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     paddingHorizontal: 12,
     borderRadius: borderRadius.sm,
-    backgroundColor: '#F1F5F9',
+    backgroundColor: colors.surfaceElevated,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: colors.border,
   },
   statusChipActive: {
     backgroundColor: colors.primary,
@@ -550,7 +550,7 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
   },
   statusChipTextActive: {
-    color: '#FFFFFF',
+    color: colors.textInverse,
     fontWeight: '700',
   },
   deliveryDateSection: {
@@ -566,9 +566,9 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     paddingHorizontal: 12,
     borderRadius: borderRadius.sm,
-    backgroundColor: '#F1F5F9',
+    backgroundColor: colors.surfaceElevated,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: colors.border,
   },
   dateChipActive: {
     backgroundColor: colors.primary,
@@ -580,7 +580,7 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
   },
   dateChipTextActive: {
-    color: '#FFFFFF',
+    color: colors.textInverse,
     fontWeight: '700',
   },
   paymentSection: {
@@ -597,26 +597,26 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   billingBadge: {
-    backgroundColor: '#ECFDF5',
+    backgroundColor: colors.inStockBg,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: borderRadius.sm,
     borderWidth: 1,
-    borderColor: '#A7F3D0',
+    borderColor: colors.borderStrong,
   },
   billingBadgeText: {
-    color: '#065F46',
+    color: colors.inStock,
     fontSize: 10,
     fontWeight: '700',
   },
   balanceSummaryCard: {
-    backgroundColor: '#F8FAFC',
+    backgroundColor: colors.surfaceSubtle,
     borderRadius: borderRadius.sm,
     paddingVertical: 10,
     paddingHorizontal: 12,
     marginTop: 6,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: colors.border,
   },
   balanceSummaryRow: {
     flexDirection: 'row',
@@ -633,9 +633,9 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   balanceDueOrange: {
-    color: '#EA580C',
+    color: colors.lowStock,
   },
   balanceDueGreen: {
-    color: '#16A34A',
+    color: colors.inStock,
   },
 });

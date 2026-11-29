@@ -134,7 +134,7 @@ function InventoryItemCard({ item, onPress, onAdjustQty, onSell, onRestock }) {
             onPress={() => onSell(item)}
             activeOpacity={0.8}
           >
-            <Feather name="shopping-bag" size={13} color="#FFFFFF" />
+            <Feather name="shopping-bag" size={13} color={colors.textInverse} />
             <Text style={styles.sellBtnText}>Sell</Text>
           </TouchableOpacity>
 
@@ -265,7 +265,7 @@ const styles = StyleSheet.create({
     maxWidth: 180,
   },
   imeiPill: {
-    backgroundColor: '#F8FAFC',
+    backgroundColor: colors.surfaceElevated,
   },
   tagText: {
     fontSize: 10.5,
@@ -276,7 +276,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#F8FAFC',
+    backgroundColor: colors.surfaceSubtle,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: borderRadius.md,
@@ -352,7 +352,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.border,
   },
   sellBtnText: {
-    color: '#FFFFFF',
+    color: colors.textInverse,
     fontSize: 12,
     fontWeight: '700',
   },

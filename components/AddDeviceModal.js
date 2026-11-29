@@ -177,7 +177,7 @@ export default function AddDeviceModal({ visible, onClose, customer, onSuccess }
                   onPress={() => setScannerVisible(true)}
                   activeOpacity={0.8}
                 >
-                  <Feather name="maximize" size={14} color="#FFFFFF" style={{ marginRight: 4 }} />
+                  <Feather name="maximize" size={14} color={colors.textInverse} style={{ marginRight: 4 }} />
                   <Text style={styles.scanBtnText}>Scan</Text>
                 </TouchableOpacity>
               </View>
@@ -348,10 +348,10 @@ export default function AddDeviceModal({ visible, onClose, customer, onSuccess }
               activeOpacity={0.8}
             >
               {loading ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
+                <ActivityIndicator size="small" color={colors.textInverse} />
               ) : (
                 <View style={styles.saveBtnRow}>
-                  <Feather name="check" size={16} color="#FFFFFF" style={{ marginRight: 6 }} />
+                  <Feather name="check" size={16} color={colors.textInverse} style={{ marginRight: 6 }} />
                   <Text style={styles.saveBtnText}>Save Device Repair</Text>
                 </View>
               )}
@@ -474,7 +474,7 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.md,
   },
   scanBtnText: {
-    color: '#FFFFFF',
+    color: colors.textInverse,
     fontSize: 12,
     fontWeight: '700',
   },
@@ -486,12 +486,12 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   luhnValid: {
-    color: '#065F46',
-    backgroundColor: '#D1FAE5',
+    color: colors.inStock,
+    backgroundColor: colors.inStockBg,
   },
   luhnInvalid: {
-    color: '#991B1B',
-    backgroundColor: '#FEE2E2',
+    color: colors.outOfStock,
+    backgroundColor: colors.outOfStockBg,
   },
   dateChipsRow: {
     flexDirection: 'row',
@@ -523,9 +523,9 @@ const styles = StyleSheet.create({
   balanceDueBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FEF3C7',
+    backgroundColor: colors.lowStockBg,
     borderWidth: 1,
-    borderColor: '#FDE68A',
+    borderColor: colors.borderStrong,
     borderRadius: borderRadius.md,
     paddingHorizontal: 12,
     paddingVertical: 8,
@@ -533,7 +533,7 @@ const styles = StyleSheet.create({
   },
   balanceDueText: {
     fontSize: 12,
-    color: '#92400E',
+    color: colors.lowStock,
   },
   saveBtn: {
     backgroundColor: colors.primary,
@@ -549,7 +549,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   saveBtnText: {
-    color: '#FFFFFF',
+    color: colors.textInverse,
     fontSize: 15,
     fontWeight: '700',
   },

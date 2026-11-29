@@ -240,13 +240,13 @@ export default function AddCustomerScreen({ route }) {
   };
 
   const getPurposeColor = (purpose) => {
-    if (!purpose) return { bg: '#F1F5F9', text: '#475569' };
-    if (purpose.includes('Repair')) return { bg: '#EFF6FF', text: '#1D4ED8' };
-    if (purpose.includes('Purchase')) return { bg: '#ECFDF5', text: '#047857' };
-    if (purpose.includes('Inquiry')) return { bg: '#FEF3C7', text: '#B45309' };
-    if (purpose.includes('Trade-In') || purpose.includes('Sale')) return { bg: '#FAF5FF', text: '#7E22CE' };
-    if (purpose.includes('Warranty')) return { bg: '#FEF2F2', text: '#B91C1C' };
-    return { bg: '#F3F4F6', text: '#374151' };
+    if (!purpose) return { bg: colors.surfaceElevated, text: colors.textSecondary };
+    if (purpose.includes('Repair')) return { bg: colors.surfaceElevated, text: colors.primary };
+    if (purpose.includes('Purchase')) return { bg: colors.inStockBg, text: colors.inStock };
+    if (purpose.includes('Inquiry')) return { bg: colors.lowStockBg, text: colors.lowStock };
+    if (purpose.includes('Trade-In') || purpose.includes('Sale')) return { bg: colors.surfaceElevated, text: colors.textPrimary };
+    if (purpose.includes('Warranty')) return { bg: colors.outOfStockBg, text: colors.outOfStock };
+    return { bg: colors.surfaceElevated, text: colors.textSecondary };
   };
 
   const handlePhoneChange = async (val) => {
@@ -502,7 +502,7 @@ export default function AddCustomerScreen({ route }) {
           >
             {isInquiry && (
               <View style={styles.inquiryBanner}>
-                <Feather name="zap" size={18} color="#B45309" style={{ marginRight: 8, marginTop: 1 }} />
+                <Feather name="zap" size={18} color={colors.lowStock} style={{ marginRight: 8, marginTop: 1 }} />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.inquiryBannerTitle}>⚡ Fast Enquiry Mode Active</Text>
                   <Text style={styles.inquiryBannerText}>
@@ -581,7 +581,7 @@ export default function AddCustomerScreen({ route }) {
             {inquiryConversionTarget && (
               <View style={styles.conversionCard}>
                 <View style={styles.conversionHeader}>
-                  <Feather name="help-circle" size={18} color="#D97706" />
+                  <Feather name="help-circle" size={18} color={colors.lowStock} />
                   <Text style={styles.conversionTitle}>
                     {convertedMode
                       ? `Converting Inquiry to ${convertedMode}`
@@ -618,7 +618,7 @@ export default function AddCustomerScreen({ route }) {
                         activeOpacity={0.8}
                         onPress={() => handleConvert('Repair')}
                       >
-                        <Feather name="tool" size={14} color="#FFFFFF" style={{ marginRight: 6 }} />
+                        <Feather name="tool" size={14} color={colors.textInverse} style={{ marginRight: 6 }} />
                         <Text style={styles.conversionBtnText}>Change to Repair</Text>
                       </TouchableOpacity>
 
@@ -631,7 +631,7 @@ export default function AddCustomerScreen({ route }) {
                         activeOpacity={0.8}
                         onPress={() => handleConvert('Purchase')}
                       >
-                        <Feather name="shopping-bag" size={14} color="#FFFFFF" style={{ marginRight: 6 }} />
+                        <Feather name="shopping-bag" size={14} color={colors.textInverse} style={{ marginRight: 6 }} />
                         <Text style={styles.conversionBtnText}>Change to Purchase</Text>
                       </TouchableOpacity>
                     </View>
@@ -689,7 +689,7 @@ export default function AddCustomerScreen({ route }) {
                 onPress={() => setScannerVisible(true)}
                 activeOpacity={0.8}
               >
-                <Feather name="camera" size={16} color="#FFFFFF" />
+                <Feather name="camera" size={16} color={colors.textInverse} />
                 <Text style={styles.scanBtnText}>Scan</Text>
               </TouchableOpacity>
             </View>
@@ -705,7 +705,7 @@ export default function AddCustomerScreen({ route }) {
                 <Feather
                   name={imeiValidation.valid ? 'check-circle' : 'alert-circle'}
                   size={14}
-                  color={imeiValidation.valid ? '#059669' : '#D97706'}
+                  color={imeiValidation.valid ? colors.inStock : colors.lowStock}
                 />
                 <Text
                   style={[
@@ -724,7 +724,7 @@ export default function AddCustomerScreen({ route }) {
             {matchedDeviceOwner && (
               <View style={styles.deviceMatchCard}>
                 <View style={styles.deviceMatchHeader}>
-                  <Feather name="check-circle" size={15} color="#059669" />
+                  <Feather name="check-circle" size={15} color={colors.inStock} />
                   <Text style={styles.deviceMatchTitle}>Device Recognized in System</Text>
                 </View>
                 <Text style={styles.deviceMatchDesc}>
@@ -737,7 +737,7 @@ export default function AddCustomerScreen({ route }) {
                   onPress={autofillDeviceOwner}
                   activeOpacity={0.8}
                 >
-                  <Feather name="user-check" size={13} color="#FFFFFF" style={{ marginRight: 6 }} />
+                  <Feather name="user-check" size={13} color={colors.textInverse} style={{ marginRight: 6 }} />
                   <Text style={styles.autofillBtnText}>Autofill Customer Details</Text>
                 </TouchableOpacity>
               </View>
@@ -795,9 +795,9 @@ export default function AddCustomerScreen({ route }) {
                     <Feather
                       name={form.sim_returned ? 'check-square' : 'square'}
                       size={17}
-                      color={form.sim_returned ? '#059669' : colors.textMuted}
+                      color={form.sim_returned ? colors.inStock : colors.textMuted}
                     />
-                    <Text style={{ fontSize: 13, color: form.sim_returned ? '#059669' : colors.textSecondary }}>
+                    <Text style={{ fontSize: 13, color: form.sim_returned ? colors.inStock : colors.textSecondary }}>
                       SIM Card Returned to Customer
                     </Text>
                   </TouchableOpacity>
@@ -810,9 +810,9 @@ export default function AddCustomerScreen({ route }) {
                     <Feather
                       name={form.sd_returned ? 'check-square' : 'square'}
                       size={17}
-                      color={form.sd_returned ? '#059669' : colors.textMuted}
+                      color={form.sd_returned ? colors.inStock : colors.textMuted}
                     />
-                    <Text style={{ fontSize: 13, color: form.sd_returned ? '#059669' : colors.textSecondary }}>
+                    <Text style={{ fontSize: 13, color: form.sd_returned ? colors.inStock : colors.textSecondary }}>
                       Memory / SD Card Returned to Customer
                     </Text>
                   </TouchableOpacity>
@@ -879,13 +879,13 @@ export default function AddCustomerScreen({ route }) {
                 <View
                   style={[
                     styles.billingBadge,
-                    isInquiry && { backgroundColor: '#FEF3C7' },
+                    isInquiry && { backgroundColor: colors.lowStockBg },
                   ]}
                 >
                   <Text
                     style={[
                       styles.billingBadgeText,
-                      isInquiry && { color: '#B45309' },
+                      isInquiry && { color: colors.lowStock },
                     ]}
                   >
                     {isInquiry ? 'Quotation' : 'Payment Khata'}
@@ -1034,7 +1034,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderRadius: borderRadius.md,
     borderWidth: 1,
-    borderColor: '#BFDBFE',
+    borderColor: colors.borderStrong,
     marginBottom: 14,
     overflow: 'hidden',
     ...shadows.card,
@@ -1042,11 +1042,11 @@ const styles = StyleSheet.create({
   suggestionsHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#EFF6FF',
+    backgroundColor: colors.surfaceElevated,
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderBottomWidth: 1,
-    borderBottomColor: '#DBEAFE',
+    borderBottomColor: colors.border,
   },
   suggestionsHeaderText: {
     fontSize: 12,
@@ -1066,7 +1066,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: '#EFF6FF',
+    backgroundColor: colors.surfaceElevated,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 10,
@@ -1100,8 +1100,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   conversionCard: {
-    backgroundColor: '#FFFBEB',
-    borderColor: '#FCD34D',
+    backgroundColor: colors.lowStockBg,
+    borderColor: colors.borderStrong,
     borderWidth: 1.5,
     borderRadius: borderRadius.md,
     padding: 14,
@@ -1115,19 +1115,19 @@ const styles = StyleSheet.create({
   conversionTitle: {
     fontSize: 14,
     fontWeight: '800',
-    color: '#B45309',
+    color: colors.lowStock,
     marginLeft: 6,
   },
   conversionDesc: {
     fontSize: 13,
-    color: '#78350F',
+    color: colors.textSecondary,
     lineHeight: 18,
     marginBottom: 8,
   },
   conversionPrompt: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#92400E',
+    color: colors.textPrimary,
     marginBottom: 10,
   },
   conversionBtnRow: {
@@ -1148,14 +1148,14 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
   btnConvertPurchase: {
-    backgroundColor: '#16A34A',
+    backgroundColor: colors.inStock,
   },
   btnActive: {
     borderWidth: 2,
-    borderColor: '#000000',
+    borderColor: colors.primaryLight,
   },
   conversionBtnText: {
-    color: '#FFFFFF',
+    color: colors.textInverse,
     fontSize: 12,
     fontWeight: '700',
   },
@@ -1188,17 +1188,17 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   recommendedBadge: {
-    backgroundColor: '#EFF6FF',
+    backgroundColor: colors.surfaceElevated,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: borderRadius.sm,
     borderWidth: 1,
-    borderColor: '#BFDBFE',
+    borderColor: colors.borderStrong,
   },
   recommendedBadgeText: {
     fontSize: 10,
     fontWeight: '700',
-    color: '#1D4ED8',
+    color: colors.primary,
   },
   imeiInputRow: {
     flexDirection: 'row',
@@ -1221,7 +1221,7 @@ const styles = StyleSheet.create({
     ...shadows.card,
   },
   scanBtnText: {
-    color: '#FFFFFF',
+    color: colors.textInverse,
     fontWeight: '700',
     fontSize: 14,
   },
@@ -1236,13 +1236,13 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   imeiStatusValid: {
-    backgroundColor: '#ECFDF5',
-    borderColor: '#A7F3D0',
+    backgroundColor: colors.inStockBg,
+    borderColor: colors.borderStrong,
     borderWidth: 1,
   },
   imeiStatusInvalid: {
-    backgroundColor: '#FFFBEB',
-    borderColor: '#FDE68A',
+    backgroundColor: colors.lowStockBg,
+    borderColor: colors.borderStrong,
     borderWidth: 1,
   },
   imeiStatusText: {
@@ -1251,14 +1251,14 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   imeiStatusTextValid: {
-    color: '#065F46',
+    color: colors.inStock,
   },
   imeiStatusTextInvalid: {
-    color: '#92400E',
+    color: colors.lowStock,
   },
   deviceMatchCard: {
-    backgroundColor: '#ECFDF5',
-    borderColor: '#A7F3D0',
+    backgroundColor: colors.inStockBg,
+    borderColor: colors.borderStrong,
     borderWidth: 1.5,
     borderRadius: borderRadius.md,
     padding: 12,
@@ -1274,16 +1274,16 @@ const styles = StyleSheet.create({
   deviceMatchTitle: {
     fontSize: 13,
     fontWeight: '800',
-    color: '#065F46',
+    color: colors.inStock,
   },
   deviceMatchDesc: {
     fontSize: 12,
-    color: '#047857',
+    color: colors.textSecondary,
     lineHeight: 18,
     marginBottom: 8,
   },
   autofillBtn: {
-    backgroundColor: '#059669',
+    backgroundColor: colors.inStock,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1293,7 +1293,7 @@ const styles = StyleSheet.create({
     ...shadows.button,
   },
   autofillBtnText: {
-    color: '#FFFFFF',
+    color: colors.textInverse,
     fontWeight: '700',
     fontSize: 12,
   },
@@ -1310,9 +1310,9 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     paddingHorizontal: 12,
     borderRadius: borderRadius.sm,
-    backgroundColor: '#F1F5F9',
+    backgroundColor: colors.surfaceElevated,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: colors.border,
   },
   dateChipActive: {
     backgroundColor: colors.primary,
@@ -1324,7 +1324,7 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
   },
   dateChipTextActive: {
-    color: '#FFFFFF',
+    color: colors.textInverse,
     fontWeight: '700',
   },
   paymentSection: {
@@ -1341,26 +1341,26 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   billingBadge: {
-    backgroundColor: '#ECFDF5',
+    backgroundColor: colors.inStockBg,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: borderRadius.sm,
     borderWidth: 1,
-    borderColor: '#A7F3D0',
+    borderColor: colors.borderStrong,
   },
   billingBadgeText: {
-    color: '#065F46',
+    color: colors.inStock,
     fontSize: 10,
     fontWeight: '700',
   },
   balanceSummaryCard: {
-    backgroundColor: '#F8FAFC',
+    backgroundColor: colors.surfaceSubtle,
     borderRadius: borderRadius.sm,
     paddingVertical: 10,
     paddingHorizontal: 12,
     marginTop: 6,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: colors.border,
   },
   balanceSummaryRow: {
     flexDirection: 'row',
@@ -1377,17 +1377,17 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   balanceDueOrange: {
-    color: '#EA580C',
+    color: colors.lowStock,
   },
   balanceDueGreen: {
-    color: '#16A34A',
+    color: colors.inStock,
   },
   inquiryBanner: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    backgroundColor: '#FEF3C7',
+    backgroundColor: colors.lowStockBg,
     borderWidth: 1,
-    borderColor: '#FDE68A',
+    borderColor: colors.borderStrong,
     borderRadius: borderRadius.md,
     padding: 12,
     marginBottom: 16,
@@ -1395,12 +1395,12 @@ const styles = StyleSheet.create({
   inquiryBannerTitle: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#92400E',
+    color: colors.lowStock,
     marginBottom: 2,
   },
   inquiryBannerText: {
     fontSize: 12,
-    color: '#B45309',
+    color: colors.textSecondary,
     lineHeight: 17,
   },
 });

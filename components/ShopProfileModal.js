@@ -278,10 +278,10 @@ export default function ShopProfileModal() {
                       activeOpacity={0.8}
                     >
                       {backingUp ? (
-                        <ActivityIndicator size="small" color="#FFFFFF" />
+                        <ActivityIndicator size="small" color={colors.textInverse} />
                       ) : (
                         <>
-                          <Feather name="upload-cloud" size={14} color="#FFFFFF" style={{ marginRight: 6 }} />
+                          <Feather name="upload-cloud" size={14} color={colors.textInverse} style={{ marginRight: 6 }} />
                           <Text style={styles.backupBtnText}>Back Up Now</Text>
                         </>
                       )}
@@ -294,10 +294,10 @@ export default function ShopProfileModal() {
                       activeOpacity={0.8}
                     >
                       {restoring ? (
-                        <ActivityIndicator size="small" color="#0369A1" />
+                        <ActivityIndicator size="small" color={colors.primary} />
                       ) : (
                         <>
-                          <Feather name="download-cloud" size={14} color="#0369A1" style={{ marginRight: 6 }} />
+                          <Feather name="download-cloud" size={14} color={colors.primary} style={{ marginRight: 6 }} />
                           <Text style={styles.restoreBtnText}>Restore</Text>
                         </>
                       )}
@@ -310,7 +310,7 @@ export default function ShopProfileModal() {
                     onPress={handleCopyOfflineBackup}
                     activeOpacity={0.7}
                   >
-                    <Feather name="copy" size={12} color="#0369A1" style={{ marginRight: 5 }} />
+                    <Feather name="copy" size={12} color={colors.textSecondary} style={{ marginRight: 5 }} />
                     <Text style={styles.copyJsonText}>Copy Offline JSON Backup (WhatsApp / Drive)</Text>
                   </TouchableOpacity>
                 </View>
@@ -326,7 +326,7 @@ export default function ShopProfileModal() {
                     activeOpacity={0.7}
                   >
                     <View style={[styles.settingIconBox, styles.updateIconBox]}>
-                      <Feather name="refresh-cw" size={15} color="#2563EB" />
+                      <Feather name="refresh-cw" size={15} color={colors.primary} />
                     </View>
                     <View style={styles.settingTextCol}>
                       <Text style={styles.settingTitle}>Check for App Updates</Text>
@@ -395,7 +395,7 @@ export default function ShopProfileModal() {
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.55)',
+    backgroundColor: 'rgba(0, 0, 0, 0.72)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 16,
@@ -445,7 +445,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   storeHeroCard: {
-    backgroundColor: '#F8FAFC',
+    backgroundColor: colors.surfaceSubtle,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: borderRadius.md,
@@ -460,9 +460,9 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: borderRadius.md,
-    backgroundColor: '#ECFDF5',
+    backgroundColor: colors.inStockBg,
     borderWidth: 1,
-    borderColor: '#A7F3D0',
+    borderColor: colors.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 11,
@@ -486,9 +486,9 @@ const styles = StyleSheet.create({
   verifiedBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#DCFCE7',
+    backgroundColor: colors.inStockBg,
     borderWidth: 1,
-    borderColor: '#BBF7D0',
+    borderColor: colors.borderStrong,
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 99,
@@ -496,7 +496,7 @@ const styles = StyleSheet.create({
   verifiedBadgeText: {
     fontSize: 10,
     fontWeight: '700',
-    color: '#15803D',
+    color: colors.inStock,
   },
   accountInlineRow: {
     flexDirection: 'row',
@@ -510,9 +510,9 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   backupCard: {
-    backgroundColor: '#F0F9FF',
+    backgroundColor: colors.surfaceElevated,
     borderWidth: 1,
-    borderColor: '#BAE6FD',
+    borderColor: colors.borderStrong,
     borderRadius: borderRadius.md,
     padding: 12,
     marginBottom: 14,
@@ -530,7 +530,7 @@ const styles = StyleSheet.create({
   backupTitle: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#0369A1',
+    color: colors.primary,
   },
   backupScheduleText: {
     fontSize: 10.5,
@@ -541,7 +541,9 @@ const styles = StyleSheet.create({
   activePill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#E0F2FE',
+    backgroundColor: colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: colors.border,
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 99,
@@ -550,13 +552,13 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: '#10B981',
+    backgroundColor: colors.inStock,
     marginRight: 4,
   },
   activePillText: {
     fontSize: 9.5,
     fontWeight: '700',
-    color: '#0369A1',
+    color: colors.textPrimary,
   },
   lastSyncRow: {
     flexDirection: 'row',
@@ -581,11 +583,11 @@ const styles = StyleSheet.create({
     padding: 8,
     marginBottom: 8,
     borderRadius: borderRadius.sm,
-    backgroundColor: '#FEF2F2',
+    backgroundColor: colors.outOfStockBg,
   },
   backupErrorText: {
     flex: 1,
-    color: '#B91C1C',
+    color: colors.outOfStock,
     fontSize: 10.5,
     lineHeight: 14,
   },
@@ -596,9 +598,9 @@ const styles = StyleSheet.create({
   },
   statBox: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surfaceSubtle,
     borderWidth: 1,
-    borderColor: '#E0F2FE',
+    borderColor: colors.border,
     borderRadius: borderRadius.sm,
     paddingVertical: 6,
     alignItems: 'center',
@@ -606,7 +608,7 @@ const styles = StyleSheet.create({
   statValue: {
     fontSize: 13,
     fontWeight: '800',
-    color: '#0369A1',
+    color: colors.primary,
   },
   statLabel: {
     fontSize: 9.5,
@@ -624,13 +626,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#0284C7',
+    backgroundColor: colors.primary,
     height: 38,
     borderRadius: borderRadius.sm,
     ...shadows.card,
   },
   backupBtnText: {
-    color: '#FFFFFF',
+    color: colors.textInverse,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -639,14 +641,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surfaceSubtle,
     borderWidth: 1,
-    borderColor: '#BAE6FD',
+    borderColor: colors.borderStrong,
     height: 38,
     borderRadius: borderRadius.sm,
   },
   restoreBtnText: {
-    color: '#0369A1',
+    color: colors.primary,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -658,7 +660,7 @@ const styles = StyleSheet.create({
   },
   copyJsonText: {
     fontSize: 11,
-    color: '#0369A1',
+    color: colors.textSecondary,
     fontWeight: '600',
   },
   sectionLabel: {
@@ -692,13 +694,13 @@ const styles = StyleSheet.create({
     marginRight: 11,
   },
   updateIconBox: {
-    backgroundColor: '#EFF6FF',
+    backgroundColor: colors.surfaceElevated,
   },
   switchIconBox: {
     backgroundColor: colors.surfaceSubtle,
   },
   signOutIconBox: {
-    backgroundColor: '#FEF2F2',
+    backgroundColor: colors.outOfStockBg,
   },
   settingTextCol: {
     flex: 1,

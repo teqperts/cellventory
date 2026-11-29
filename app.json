@@ -29,13 +29,13 @@
         "backgroundColor": "#141821"
       },
       "navigationBar": {
-        "barStyle": "dark-content",
-        "backgroundColor": "#FFFFFF"
+        "barStyle": "light-content",
+        "backgroundColor": "#141821"
       }
     },
     "androidNavigationBar": {
-      "barStyle": "dark-content",
-      "backgroundColor": "#FFFFFF"
+      "barStyle": "light-content",
+      "backgroundColor": "#141821"
     },
     "web": {
       "bundler": "metro",

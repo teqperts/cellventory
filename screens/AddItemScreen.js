@@ -163,7 +163,7 @@ export default function AddItemScreen({
             onPress={() => setScannerVisible(true)}
             activeOpacity={0.8}
           >
-            <Feather name="camera" size={16} color="#FFFFFF" />
+            <Feather name="camera" size={16} color={colors.textInverse} />
             <Text style={styles.scanBtnText}>Scan</Text>
           </TouchableOpacity>
         </View>
@@ -408,7 +408,7 @@ const styles = StyleSheet.create({
     ...shadows.card,
   },
   scanBtnText: {
-    color: '#FFFFFF',
+    color: colors.textInverse,
     fontWeight: '700',
     fontSize: 13,
   },

@@ -414,7 +414,7 @@ export default function CustomersScreen() {
               <Feather
                 name={item.isInquiry ? 'help-circle' : 'smartphone'}
                 size={13}
-                color={item.isInquiry ? '#B45309' : colors.primary}
+                color={item.isInquiry ? colors.lowStock : colors.primary}
                 style={{ marginRight: 6 }}
               />
               <Text style={styles.deviceText} numberOfLines={1}>
@@ -431,7 +431,7 @@ export default function CustomersScreen() {
                 <Feather
                   name="calendar"
                   size={11}
-                  color={item.hasOverdue ? '#DC2626' : colors.textMuted}
+                  color={item.hasOverdue ? colors.outOfStock : colors.textMuted}
                   style={{ marginRight: 4 }}
                 />
                 <Text style={[styles.metaText, item.hasOverdue && styles.metaTextOverdue]}>
@@ -477,7 +477,7 @@ export default function CustomersScreen() {
                 onPress={() => handleWhatsApp(item.name, item.phone, item.displayDevice)}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
-                <FontAwesome5 name="whatsapp" size={14} color="#059669" style={{ marginRight: 5 }} />
+                <FontAwesome5 name="whatsapp" size={14} color={colors.inStock} style={{ marginRight: 5 }} />
                 <Text style={styles.actionBtnWaText}>WhatsApp</Text>
               </TouchableOpacity>
             </>
@@ -558,7 +558,7 @@ export default function CustomersScreen() {
         accessibilityLabel={`View ${unconvertedEnquiryCount} unconverted enquiries`}
       >
         <View style={styles.enquiriesLinkIcon}>
-          <Feather name="help-circle" size={17} color="#B45309" />
+          <Feather name="help-circle" size={17} color={colors.lowStock} />
         </View>
         <View style={styles.enquiriesLinkText}>
           <Text style={styles.enquiriesLinkTitle}>Enquiries</Text>
@@ -649,7 +649,7 @@ export default function CustomersScreen() {
         activeOpacity={0.85}
         accessibilityLabel="Add Customer Entry"
       >
-        <Feather name="plus" size={24} color="#FFFFFF" />
+        <Feather name="plus" size={24} color={colors.textInverse} />
       </TouchableOpacity>
 
       {/* Global Quick Customer Entry Modal */}
@@ -728,7 +728,7 @@ const styles = StyleSheet.create({
     height: 34,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#FEF3C7',
+    backgroundColor: colors.lowStockBg,
     borderRadius: borderRadius.full,
     marginRight: 10,
   },
@@ -751,12 +751,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#FEF3C7',
+    backgroundColor: colors.lowStockBg,
     borderRadius: borderRadius.full,
     marginRight: 8,
   },
   enquiriesLinkCountText: {
-    color: '#B45309',
+    color: colors.lowStock,
     fontSize: 11,
     fontWeight: '800',
   },
@@ -789,7 +789,7 @@ const styles = StyleSheet.create({
     marginRight: 6,
   },
   filterTextActive: {
-    color: '#FFFFFF',
+    color: colors.textInverse,
   },
   filterCountBadge: {
     backgroundColor: colors.surfaceSubtle,
@@ -798,7 +798,7 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.full,
   },
   filterCountBadgeActive: {
-    backgroundColor: 'rgba(255, 255, 255, 0.25)',
+    backgroundColor: 'rgba(15, 19, 26, 0.16)',
   },
   filterCountText: {
     fontSize: 10,
@@ -806,7 +806,7 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
   },
   filterCountTextActive: {
-    color: '#FFFFFF',
+    color: colors.textInverse,
   },
   listContent: {
     paddingHorizontal: 16,
@@ -856,18 +856,18 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   multiDevicePill: {
-    backgroundColor: '#EFF6FF',
+    backgroundColor: colors.surfaceElevated,
     paddingHorizontal: 6,
     paddingVertical: 1,
     borderRadius: 99,
     marginLeft: 6,
     borderWidth: 1,
-    borderColor: '#BFDBFE',
+    borderColor: colors.borderStrong,
   },
   multiDevicePillText: {
     fontSize: 9,
     fontWeight: '700',
-    color: '#1D4ED8',
+    color: colors.primary,
   },
   customerPhone: {
     fontSize: 12,
@@ -886,39 +886,39 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   badge_in_progress: {
-    backgroundColor: '#FEF3C7',
-    borderColor: '#FDE68A',
+    backgroundColor: colors.lowStockBg,
+    borderColor: colors.borderStrong,
   },
   badgeText_in_progress: {
-    color: '#B45309',
+    color: colors.lowStock,
   },
   badge_ready: {
-    backgroundColor: '#D1FAE5',
-    borderColor: '#A7F3D0',
+    backgroundColor: colors.inStockBg,
+    borderColor: colors.borderStrong,
   },
   badgeText_ready: {
-    color: '#065F46',
+    color: colors.inStock,
   },
   badge_overdue: {
-    backgroundColor: '#FEE2E2',
-    borderColor: '#FECACA',
+    backgroundColor: colors.outOfStockBg,
+    borderColor: colors.borderStrong,
   },
   badgeText_overdue: {
-    color: '#DC2626',
+    color: colors.outOfStock,
   },
   badge_inquiry: {
-    backgroundColor: '#FEF3C7',
-    borderColor: '#F59E0B',
+    backgroundColor: colors.lowStockBg,
+    borderColor: colors.borderStrong,
   },
   badgeText_inquiry: {
-    color: '#B45309',
+    color: colors.lowStock,
   },
   badge_settled: {
-    backgroundColor: '#F1F5F9',
-    borderColor: '#E2E8F0',
+    backgroundColor: colors.surfaceElevated,
+    borderColor: colors.border,
   },
   badgeText_settled: {
-    color: '#475569',
+    color: colors.textSecondary,
   },
   cardBody: {
     backgroundColor: colors.surfaceSubtle,
@@ -954,34 +954,34 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   metaTextOverdue: {
-    color: '#DC2626',
+    color: colors.outOfStock,
     fontWeight: '700',
   },
   khataDueBadge: {
-    backgroundColor: '#FEE2E2',
+    backgroundColor: colors.outOfStockBg,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: borderRadius.sm,
     borderWidth: 1,
-    borderColor: '#FECACA',
+    borderColor: colors.borderStrong,
   },
   khataDueText: {
     fontSize: 10,
     fontWeight: '800',
-    color: '#DC2626',
+    color: colors.outOfStock,
   },
   khataPaidBadge: {
-    backgroundColor: '#DCFCE7',
+    backgroundColor: colors.inStockBg,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: borderRadius.sm,
     borderWidth: 1,
-    borderColor: '#BBF7D0',
+    borderColor: colors.borderStrong,
   },
   khataPaidText: {
     fontSize: 10,
     fontWeight: '800',
-    color: '#15803D',
+    color: colors.inStock,
   },
   cardActions: {
     flexDirection: 'row',
@@ -991,9 +991,9 @@ const styles = StyleSheet.create({
   actionBtnAddPhone: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#EFF6FF',
+    backgroundColor: colors.surfaceElevated,
     borderWidth: 1,
-    borderColor: '#BFDBFE',
+    borderColor: colors.borderStrong,
     paddingHorizontal: 10,
     height: 32,
     borderRadius: borderRadius.sm,
@@ -1021,9 +1021,9 @@ const styles = StyleSheet.create({
   actionBtnWa: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#ECFDF5',
+    backgroundColor: colors.inStockBg,
     borderWidth: 1,
-    borderColor: '#A7F3D0',
+    borderColor: colors.borderStrong,
     paddingHorizontal: 12,
     height: 32,
     borderRadius: borderRadius.sm,
@@ -1031,7 +1031,7 @@ const styles = StyleSheet.create({
   actionBtnWaText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#059669',
+    color: colors.inStock,
   },
   actionBtnDeliver: {
     flexDirection: 'row',

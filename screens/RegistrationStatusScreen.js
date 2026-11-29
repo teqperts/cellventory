@@ -2,6 +2,7 @@ import { Feather } from '@expo/vector-icons';
 import { useState } from 'react';
 import {
   ActivityIndicator,
+  StatusBar,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -50,6 +51,7 @@ export default function RegistrationStatusScreen({
 
   return (
     <SafeAreaView style={styles.safeArea}>
+      <StatusBar barStyle="light-content" backgroundColor={colors.background} />
       <View style={styles.content}>
         <View style={styles.card}>
           <View style={styles.iconCircle}>

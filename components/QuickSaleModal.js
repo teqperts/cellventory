@@ -242,7 +242,7 @@ export default function QuickSaleModal({ visible, item, onClose, onSuccess }) {
                       <Feather
                         name={mode === 'Cash' ? 'dollar-sign' : mode === 'UPI' ? 'smartphone' : 'book'}
                         size={14}
-                        color={active ? '#FFF' : colors.textPrimary}
+                        color={active ? colors.textInverse : colors.textPrimary}
                       />
                       <Text style={[styles.paymentText, active && styles.paymentTextActive]}>{mode}</Text>
                     </TouchableOpacity>
@@ -297,10 +297,10 @@ export default function QuickSaleModal({ visible, item, onClose, onSuccess }) {
               disabled={loading}
             >
               {loading ? (
-                <ActivityIndicator size="small" color="#FFF" />
+                <ActivityIndicator size="small" color={colors.textInverse} />
               ) : (
                 <>
-                  <Feather name="check" size={16} color="#FFF" />
+                  <Feather name="check" size={16} color={colors.textInverse} />
                   <Text style={styles.confirmBtnText}>Complete Sale (₹{totalAmount})</Text>
                 </>
               )}
@@ -412,7 +412,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.border,
   },
   stepperBtnText: {
-    color: '#FFF',
+    color: colors.textInverse,
     fontSize: 20,
     fontWeight: '700',
   },
@@ -489,7 +489,7 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
   },
   paymentTextActive: {
-    color: '#FFF',
+    color: colors.textInverse,
   },
   whatsappToggle: {
     flexDirection: 'row',
@@ -538,7 +538,7 @@ const styles = StyleSheet.create({
     opacity: 0.6,
   },
   confirmBtnText: {
-    color: '#FFF',
+    color: colors.textInverse,
     fontSize: 14,
     fontWeight: '700',
   },

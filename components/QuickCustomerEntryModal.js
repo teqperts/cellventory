@@ -34,9 +34,9 @@ import { cleanIMEI, formatIMEI, validateIMEI } from '../utils/imei';
 import { isUnconvertedEnquiry } from '../utils/enquiries';
 
 export const ACTION_TYPES = [
-  { id: 'Enquiry', label: 'Enquiry', icon: 'help-circle', color: '#D97706', bg: '#FEF3C7', border: '#F59E0B' },
-  { id: 'Repair', label: 'Repair', icon: 'tool', color: colors.primary, bg: '#EFF6FF', border: '#BFDBFE' },
-  { id: 'Purchase', label: 'Purchase', icon: 'shopping-bag', color: '#059669', bg: '#ECFDF5', border: '#A7F3D0' },
+  { id: 'Enquiry', label: 'Enquiry', icon: 'help-circle', color: colors.lowStock, bg: colors.lowStockBg, border: colors.lowStock },
+  { id: 'Repair', label: 'Repair', icon: 'tool', color: colors.primary, bg: colors.surfaceElevated, border: colors.borderStrong },
+  { id: 'Purchase', label: 'Purchase', icon: 'shopping-bag', color: colors.inStock, bg: colors.inStockBg, border: colors.inStock },
 ];
 
 export function buildJobSheetWhatsAppMessage({
@@ -500,7 +500,7 @@ export default function QuickCustomerEntryModal({
 
               {matchedCustomer && (
                 <View style={styles.matchBadge}>
-                  <Feather name="check-circle" size={13} color="#059669" style={{ marginRight: 5 }} />
+                  <Feather name="check-circle" size={13} color={colors.inStock} style={{ marginRight: 5 }} />
                   <Text style={styles.matchText}>
                     Known: <Text style={{ fontWeight: '800' }}>{matchedCustomer.name}</Text>
                     {matchedCustomer.device_model ? ` • ${matchedCustomer.device_model}` : ''}
@@ -556,7 +556,7 @@ export default function QuickCustomerEntryModal({
                   onPress={() => setScannerVisible(true)}
                   activeOpacity={0.8}
                 >
-                  <Ionicons name="camera" size={16} color="#FFFFFF" />
+                  <Ionicons name="camera" size={16} color={colors.textInverse} />
                   <Text style={styles.scanBtnText}>Scan</Text>
                 </TouchableOpacity>
               </View>
@@ -703,9 +703,9 @@ export default function QuickCustomerEntryModal({
                       <Feather
                         name={simReturned ? 'check-square' : 'square'}
                         size={17}
-                        color={simReturned ? '#059669' : colors.textMuted}
+                        color={simReturned ? colors.inStock : colors.textMuted}
                       />
-                      <Text style={[styles.checkboxLabel, simReturned && { color: '#059669', fontWeight: '700' }]}>
+                      <Text style={[styles.checkboxLabel, simReturned && { color: colors.inStock, fontWeight: '700' }]}>
                         SIM Card Returned to Customer
                       </Text>
                     </TouchableOpacity>
@@ -718,9 +718,9 @@ export default function QuickCustomerEntryModal({
                       <Feather
                         name={sdReturned ? 'check-square' : 'square'}
                         size={17}
-                        color={sdReturned ? '#059669' : colors.textMuted}
+                        color={sdReturned ? colors.inStock : colors.textMuted}
                       />
-                      <Text style={[styles.checkboxLabel, sdReturned && { color: '#059669', fontWeight: '700' }]}>
+                      <Text style={[styles.checkboxLabel, sdReturned && { color: colors.inStock, fontWeight: '700' }]}>
                         Memory / SD Card Returned to Customer
                       </Text>
                     </TouchableOpacity>
@@ -873,7 +873,7 @@ export default function QuickCustomerEntryModal({
             {/* Error Message */}
             {errorMessage ? (
               <View style={styles.errorBox}>
-                <Feather name="alert-circle" size={14} color="#DC2626" style={{ marginRight: 6 }} />
+                <Feather name="alert-circle" size={14} color={colors.outOfStock} style={{ marginRight: 6 }} />
                 <Text style={styles.errorText}>{errorMessage}</Text>
               </View>
             ) : null}
@@ -882,8 +882,8 @@ export default function QuickCustomerEntryModal({
             <TouchableOpacity
               style={[
                 styles.submitBtn,
-                actionType === 'Enquiry' && { backgroundColor: '#D97706' },
-                actionType === 'Purchase' && { backgroundColor: '#059669' },
+                actionType === 'Enquiry' && { backgroundColor: colors.lowStock },
+                actionType === 'Purchase' && { backgroundColor: colors.inStock },
                 loading && { opacity: 0.6 },
               ]}
               onPress={handleSubmit}
@@ -891,10 +891,10 @@ export default function QuickCustomerEntryModal({
               activeOpacity={0.8}
             >
               {loading ? (
-                <ActivityIndicator color="#FFFFFF" />
+                <ActivityIndicator color={colors.textInverse} />
               ) : (
                 <View style={styles.submitRow}>
-                  <Feather name="check" size={18} color="#FFFFFF" style={{ marginRight: 8 }} />
+                  <Feather name="check" size={18} color={colors.textInverse} style={{ marginRight: 8 }} />
                   <Text style={styles.submitText}>
                     {actionType === 'Enquiry'
                       ? 'Save Enquiry'
@@ -1024,16 +1024,16 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   scanBtnText: {
-    color: '#FFFFFF',
+    color: colors.textInverse,
     fontSize: 12,
     fontWeight: '700',
   },
   matchBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#ECFDF5',
+    backgroundColor: colors.inStockBg,
     borderWidth: 1,
-    borderColor: '#A7F3D0',
+    borderColor: colors.borderStrong,
     borderRadius: borderRadius.sm,
     paddingHorizontal: 10,
     paddingVertical: 6,
@@ -1041,7 +1041,7 @@ const styles = StyleSheet.create({
   },
   matchText: {
     fontSize: 12,
-    color: '#065F46',
+    color: colors.inStock,
   },
   actionTabRow: {
     flexDirection: 'row',
@@ -1201,21 +1201,21 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
   },
   paymentChipTextActive: {
-    color: '#FFFFFF',
+    color: colors.textInverse,
   },
   errorBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FEF2F2',
+    backgroundColor: colors.outOfStockBg,
     borderWidth: 1,
-    borderColor: '#FECACA',
+    borderColor: colors.borderStrong,
     borderRadius: borderRadius.sm,
     paddingHorizontal: 12,
     paddingVertical: 8,
     marginBottom: 12,
   },
   errorText: {
-    color: '#DC2626',
+    color: colors.outOfStock,
     fontSize: 12,
     flex: 1,
   },
@@ -1232,7 +1232,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   submitText: {
-    color: '#FFFFFF',
+    color: colors.textInverse,
     fontSize: 15,
     fontWeight: '800',
   },

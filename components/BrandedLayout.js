@@ -7,7 +7,7 @@ import { colors } from '../constants/theme';
 export default function BrandedLayout({ children, showSignOut = false }) {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <StatusBar translucent={false} backgroundColor={colors.surface} barStyle="dark-content" />
+      <StatusBar translucent={false} backgroundColor={colors.surface} barStyle="light-content" />
       <BrandedHeader showSignOut={showSignOut} />
       <View style={styles.content}>
         {children}

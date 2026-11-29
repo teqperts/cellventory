@@ -40,7 +40,7 @@ export default function AppUpdateModal({
               <View style={styles.headerRow}>
                 <View style={styles.headerLeft}>
                   <View style={styles.iconCircle}>
-                    <Feather name="download-cloud" size={20} color="#0284C7" />
+                    <Feather name="download-cloud" size={20} color={colors.primary} />
                   </View>
                   <View style={styles.titleBlock}>
                     <Text style={styles.modalTitle}>New Update Available</Text>
@@ -107,12 +107,12 @@ export default function AppUpdateModal({
                 >
                   {updating ? (
                     <>
-                      <ActivityIndicator size="small" color="#FFFFFF" style={{ marginRight: 8 }} />
+                      <ActivityIndicator size="small" color={colors.textInverse} style={{ marginRight: 8 }} />
                       <Text style={styles.updateBtnText}>Updating...</Text>
                     </>
                   ) : (
                     <>
-                      <Feather name="download" size={15} color="#FFFFFF" style={{ marginRight: 6 }} />
+                      <Feather name="download" size={15} color={colors.textInverse} style={{ marginRight: 6 }} />
                       <Text style={styles.updateBtnText}>Update Now</Text>
                     </>
                   )}
@@ -129,7 +129,7 @@ export default function AppUpdateModal({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.55)',
+    backgroundColor: 'rgba(0, 0, 0, 0.72)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
@@ -160,7 +160,9 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: '#E0F2FE',
+    backgroundColor: colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 10,
@@ -180,7 +182,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   detailsCard: {
-    backgroundColor: '#F8FAFC',
+    backgroundColor: colors.surfaceSubtle,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: borderRadius.md,
@@ -217,9 +219,9 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   metaChip: {
-    backgroundColor: '#EFF6FF',
+    backgroundColor: colors.surfaceElevated,
     borderWidth: 1,
-    borderColor: '#BFDBFE',
+    borderColor: colors.borderStrong,
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
@@ -267,7 +269,7 @@ const styles = StyleSheet.create({
   updateBtnText: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: colors.textInverse,
   },
   btnDisabled: {
     opacity: 0.65,

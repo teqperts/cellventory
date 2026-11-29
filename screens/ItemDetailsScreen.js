@@ -186,7 +186,7 @@ export default function ItemDetailsScreen({ route }) {
             </View>
           ) : null}
           {item.brand ? (
-            <View style={[styles.categoryBadge, { backgroundColor: '#F3F4F6' }]}>
+            <View style={[styles.categoryBadge, { backgroundColor: colors.surfaceElevated }]}>
               <Text style={[styles.categoryBadgeText, { color: colors.textSecondary }]}>{item.brand}</Text>
             </View>
           ) : null}
@@ -200,7 +200,7 @@ export default function ItemDetailsScreen({ route }) {
           disabled={isOutOfStock}
           onPress={() => setSaleModalVisible(true)}
         >
-          <Feather name="shopping-bag" size={17} color="#FFF" />
+          <Feather name="shopping-bag" size={17} color={colors.textInverse} />
           <Text style={styles.primarySellBtnText}>
             {isOutOfStock ? 'Out of Stock' : 'Quick Sell Item'}
           </Text>
@@ -463,7 +463,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: colors.success || '#10B981',
+    backgroundColor: colors.inStock,
     paddingVertical: 12,
     borderRadius: borderRadius.md,
     ...shadows.card,
@@ -472,7 +472,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.border,
   },
   primarySellBtnText: {
-    color: '#FFF',
+    color: colors.textInverse,
     fontSize: 14,
     fontWeight: '700',
   },

@@ -163,10 +163,10 @@ export default function QuickRestockModal({ visible, item, onClose, onSuccess })
               disabled={loading}
             >
               {loading ? (
-                <ActivityIndicator size="small" color="#FFF" />
+                <ActivityIndicator size="small" color={colors.textInverse} />
               ) : (
                 <>
-                  <Feather name="plus-circle" size={16} color="#FFF" />
+                  <Feather name="plus-circle" size={16} color={colors.textInverse} />
                   <Text style={styles.confirmBtnText}>Add +{parsedAdd} to Inventory</Text>
                 </>
               )}
@@ -287,7 +287,7 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
   },
   presetTextActive: {
-    color: '#FFF',
+    color: colors.textInverse,
   },
   textInput: {
     height: 46,
@@ -331,7 +331,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: colors.success || '#10B981',
+    backgroundColor: colors.inStock,
     paddingVertical: 12,
     borderRadius: borderRadius.md,
   },
@@ -339,7 +339,7 @@ const styles = StyleSheet.create({
     opacity: 0.6,
   },
   confirmBtnText: {
-    color: '#FFF',
+    color: colors.textInverse,
     fontSize: 14,
     fontWeight: '700',
   },

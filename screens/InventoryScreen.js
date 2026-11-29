@@ -404,7 +404,7 @@ export default function InventoryScreen({ route }) {
                 <Feather
                   name="tag"
                   size={12}
-                  color={activeBrand !== 'All' ? '#FFFFFF' : colors.primary}
+                  color={activeBrand !== 'All' ? colors.textInverse : colors.primary}
                 />
                 <Text
                   style={[styles.pickerBtnText, activeBrand !== 'All' && styles.pickerBtnTextActive]}
@@ -415,7 +415,7 @@ export default function InventoryScreen({ route }) {
                 <Feather
                   name="chevron-down"
                   size={12}
-                  color={activeBrand !== 'All' ? '#FFFFFF' : colors.textMuted}
+                  color={activeBrand !== 'All' ? colors.textInverse : colors.textMuted}
                 />
               </TouchableOpacity>
             )}
@@ -511,7 +511,7 @@ export default function InventoryScreen({ route }) {
           onPress={() => openAddItemModal()}
           activeOpacity={0.85}
         >
-          <Feather name="plus" size={16} color="#FFFFFF" />
+          <Feather name="plus" size={16} color={colors.textInverse} />
           <Text style={styles.addTopBtnText}>Add</Text>
         </TouchableOpacity>
       </View>
@@ -645,7 +645,7 @@ export default function InventoryScreen({ route }) {
         activeOpacity={0.85}
         testID="global-fab-btn"
       >
-        <Feather name="plus" size={26} color="#FFFFFF" />
+        <Feather name="plus" size={26} color={colors.textInverse} />
       </TouchableOpacity>
     </View>
   );
@@ -692,9 +692,9 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: borderRadius.sm,
-    backgroundColor: '#EFF6FF',
+    backgroundColor: colors.surfaceElevated,
     borderWidth: 1,
-    borderColor: '#BFDBFE',
+    borderColor: colors.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -710,7 +710,7 @@ const styles = StyleSheet.create({
     ...shadows.card,
   },
   addTopBtnText: {
-    color: '#FFFFFF',
+    color: colors.textInverse,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -901,11 +901,11 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   pickerBtnTextActive: {
-    color: '#FFFFFF',
+    color: colors.textInverse,
   },
   pickerOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.5)',
+    backgroundColor: 'rgba(0, 0, 0, 0.72)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 24,
@@ -943,7 +943,7 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.sm,
   },
   pickerOptionRowActive: {
-    backgroundColor: '#EFF6FF',
+    backgroundColor: colors.surfaceElevated,
   },
   pickerOptionText: {
     fontSize: 13.5,

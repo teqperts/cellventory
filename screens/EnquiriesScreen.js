@@ -90,7 +90,7 @@ export default function EnquiriesScreen() {
       >
         <View style={styles.cardHeader}>
           <View style={styles.avatar}>
-            <Feather name="help-circle" size={17} color="#B45309" />
+            <Feather name="help-circle" size={17} color={colors.lowStock} />
           </View>
           <View style={styles.contact}>
             <Text style={styles.name} numberOfLines={1}>
@@ -125,7 +125,7 @@ export default function EnquiriesScreen() {
           onPress={() => handleConvertToRepair(item)}
           activeOpacity={0.8}
         >
-          <Feather name="tool" size={13} color="#FFFFFF" />
+          <Feather name="tool" size={13} color={colors.textInverse} />
           <Text style={styles.actionText}>Convert to Repair</Text>
         </TouchableOpacity>
         <TouchableOpacity
@@ -133,7 +133,7 @@ export default function EnquiriesScreen() {
           onPress={() => setPurchaseTarget(item)}
           activeOpacity={0.8}
         >
-          <Feather name="shopping-bag" size={13} color="#FFFFFF" />
+          <Feather name="shopping-bag" size={13} color={colors.textInverse} />
           <Text style={styles.actionText}>Record Purchase</Text>
         </TouchableOpacity>
       </View>
@@ -247,10 +247,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: borderRadius.full,
-    backgroundColor: '#FEF3C7',
+    backgroundColor: colors.lowStockBg,
   },
   countText: {
-    color: '#B45309',
+    color: colors.lowStock,
     fontSize: 12,
     fontWeight: '800',
   },
@@ -301,7 +301,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: borderRadius.full,
-    backgroundColor: '#FEF3C7',
+    backgroundColor: colors.lowStockBg,
     marginRight: 10,
   },
   contact: {
@@ -321,10 +321,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: borderRadius.full,
-    backgroundColor: '#FEF3C7',
+    backgroundColor: colors.lowStockBg,
   },
   badgeText: {
-    color: '#B45309',
+    color: colors.lowStock,
     fontSize: 10,
     fontWeight: '700',
   },
@@ -370,11 +370,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    backgroundColor: '#059669',
+    backgroundColor: colors.inStock,
     borderRadius: borderRadius.md,
   },
   actionText: {
-    color: '#FFFFFF',
+    color: colors.textInverse,
     fontSize: 11,
     fontWeight: '700',
   },

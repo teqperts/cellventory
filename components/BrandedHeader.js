@@ -106,12 +106,13 @@ const styles = StyleSheet.create({
   logo: {
     width: 122,
     height: 44,
+    tintColor: colors.primary,
   },
   betaPill: {
     marginLeft: 6,
-    backgroundColor: '#FEF3C7',
+    backgroundColor: colors.surfaceElevated,
     borderWidth: 1,
-    borderColor: '#FDE68A',
+    borderColor: colors.borderStrong,
     paddingHorizontal: 5,
     paddingVertical: 1,
     borderRadius: 6,
@@ -120,15 +121,15 @@ const styles = StyleSheet.create({
   betaPillText: {
     fontSize: 8.5,
     fontWeight: '800',
-    color: '#B45309',
+    color: colors.textSecondary,
     letterSpacing: 0.5,
   },
   previewPill: {
-    backgroundColor: '#DBEAFE',
-    borderColor: '#93C5FD',
+    backgroundColor: colors.surfaceElevated,
+    borderColor: colors.borderStrong,
   },
   previewPillText: {
-    color: '#1D4ED8',
+    color: colors.primary,
   },
   rightActions: {
     flexDirection: 'row',
@@ -138,7 +139,7 @@ const styles = StyleSheet.create({
   shopPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.surfaceSubtle,
+    backgroundColor: colors.surfaceElevated,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: borderRadius.full,
@@ -159,7 +160,7 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: borderRadius.md,
-    backgroundColor: colors.surfaceSubtle,
+    backgroundColor: colors.surfaceElevated,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,

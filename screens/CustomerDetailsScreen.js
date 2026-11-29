@@ -433,13 +433,13 @@ export default function CustomerDetailsScreen({ route }) {
                 </View>
                 {((customer.purpose && (customer.purpose.toLowerCase().includes('inquiry') || customer.purpose.toLowerCase().includes('enquiry'))) || customer.status === 'Inquiry' || customer.status === 'Enquiry') && (
                   <View style={styles.inquiryBadge}>
-                    <Feather name="help-circle" size={11} color="#B45309" style={{ marginRight: 4 }} />
+                    <Feather name="help-circle" size={11} color={colors.lowStock} style={{ marginRight: 4 }} />
                     <Text style={styles.inquiryBadgeText}>Enquiry / Quote</Text>
                   </View>
                 )}
                 {(customer.status === 'converted' || customer.status === 'Converted' || Boolean(customer.converted_repair_id)) && (
                   <View style={styles.convertedBadge}>
-                    <Feather name="check-circle" size={11} color="#059669" style={{ marginRight: 4 }} />
+                    <Feather name="check-circle" size={11} color={colors.inStock} style={{ marginRight: 4 }} />
                     <Text style={styles.convertedBadgeText}>
                       {customer.purpose?.toLowerCase().includes('purchase')
                         ? '✓ Converted to Purchase'
@@ -456,13 +456,13 @@ export default function CustomerDetailsScreen({ route }) {
             {Boolean(customer.phone && customer.phone.replace(/[^0-9]/g, '').length >= 6) ? (
               <>
                 <TouchableOpacity style={styles.quickCallBtn} onPress={handleCall} activeOpacity={0.8}>
-                  <Feather name="phone-call" size={14} color="#FFFFFF" style={{ marginRight: 6 }} />
+                  <Feather name="phone-call" size={14} color={colors.textInverse} style={{ marginRight: 6 }} />
                   <Text style={styles.quickBtnText}>Call Client</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity style={styles.quickWaBtn} onPress={handleWhatsAppCustomer} activeOpacity={0.8}>
-                  <FontAwesome5 name="whatsapp" size={15} color="#FFFFFF" style={{ marginRight: 6 }} />
-                  <Text style={styles.quickBtnText}>WhatsApp</Text>
+                  <FontAwesome5 name="whatsapp" size={15} color={colors.textInverse} style={{ marginRight: 6 }} />
+                  <Text style={[styles.quickBtnText, { color: '#FFFFFF' }]}>WhatsApp</Text>
                 </TouchableOpacity>
               </>
             ) : (
@@ -505,7 +505,7 @@ export default function CustomerDetailsScreen({ route }) {
               <View style={styles.khataDivider} />
               <View style={styles.khataCol}>
                 <Text style={styles.khataLabel}>Advance Paid</Text>
-                <Text style={[styles.khataValue, { color: '#059669' }]}>₹{totalAdvance}</Text>
+                <Text style={[styles.khataValue, { color: colors.inStock }]}>₹{totalAdvance}</Text>
               </View>
               <View style={styles.khataDivider} />
               <View style={styles.khataCol}>
@@ -513,7 +513,7 @@ export default function CustomerDetailsScreen({ route }) {
                 <Text
                   style={[
                     styles.khataValue,
-                    { color: totalBalanceDue > 0 ? '#DC2626' : '#059669' },
+                    { color: totalBalanceDue > 0 ? colors.outOfStock : colors.inStock },
                   ]}
                 >
                   ₹{totalBalanceDue}
@@ -549,7 +549,7 @@ export default function CustomerDetailsScreen({ route }) {
               onPress={() => setAddDeviceVisible(true)}
               activeOpacity={0.8}
             >
-              <Feather name="plus" size={14} color="#FFFFFF" style={{ marginRight: 4 }} />
+              <Feather name="plus" size={14} color={colors.textInverse} style={{ marginRight: 4 }} />
               <Text style={styles.addDeviceBtnText}>Add Device</Text>
             </TouchableOpacity>
           )}
@@ -704,7 +704,7 @@ export default function CustomerDetailsScreen({ route }) {
                 {repair.delivery_date ? (
                   <View style={styles.deviceDetailRow}>
                     <Text style={styles.detailLabel}>Due Date:</Text>
-                    <Text style={[styles.detailValue, isOverdue && { color: '#DC2626', fontWeight: '800' }]}>
+                    <Text style={[styles.detailValue, isOverdue && { color: colors.outOfStock, fontWeight: '800' }]}>
                       {repair.delivery_date}
                     </Text>
                     {isOverdue && (
@@ -723,8 +723,8 @@ export default function CustomerDetailsScreen({ route }) {
                       <Text style={{ fontWeight: '700' }}>₹{rEst}</Text>
                       {!isInquiryItem && (
                         <>
-                          {' '}| Adv: <Text style={{ fontWeight: '700', color: '#059669' }}>₹{rAdv}</Text> | Due:{' '}
-                          <Text style={{ fontWeight: '800', color: rBal > 0 ? '#DC2626' : '#059669' }}>₹{rBal}</Text>
+                          {' '}| Adv: <Text style={{ fontWeight: '700', color: colors.inStock }}>₹{rAdv}</Text> | Due:{' '}
+                          <Text style={{ fontWeight: '800', color: rBal > 0 ? colors.outOfStock : colors.inStock }}>₹{rBal}</Text>
                         </>
                       )}
                     </Text>
@@ -736,7 +736,7 @@ export default function CustomerDetailsScreen({ route }) {
                   {isInquiryItem ? (
                     (customer.status === 'converted' || customer.status === 'Converted' || Boolean(customer.converted_repair_id) || repair.status === 'converted') ? (
                       <View style={styles.convertedDeviceBadge}>
-                        <Feather name="check-circle" size={13} color="#059669" style={{ marginRight: 5 }} />
+                        <Feather name="check-circle" size={13} color={colors.inStock} style={{ marginRight: 5 }} />
                         <Text style={styles.convertedDeviceBadgeText}>Converted to Repair</Text>
                       </View>
                     ) : (
@@ -791,7 +791,7 @@ export default function CustomerDetailsScreen({ route }) {
                         }}
                         activeOpacity={0.8}
                       >
-                        <Feather name="arrow-right-circle" size={14} color="#FFFFFF" style={{ marginRight: 6 }} />
+                        <Feather name="arrow-right-circle" size={14} color={colors.textInverse} style={{ marginRight: 6 }} />
                         <Text style={styles.convertInquiryBtnText}>Convert to Active Repair</Text>
                       </TouchableOpacity>
                     )
@@ -804,7 +804,7 @@ export default function CustomerDetailsScreen({ route }) {
                           onPress={() => handleSendJobSheetWhatsApp(repair)}
                           activeOpacity={0.7}
                         >
-                          <FontAwesome5 name="whatsapp" size={13} color="#059669" style={{ marginRight: 5 }} />
+                          <FontAwesome5 name="whatsapp" size={13} color={colors.inStock} style={{ marginRight: 5 }} />
                           <Text style={styles.deviceWaBtnText}>Job Sheet</Text>
                         </TouchableOpacity>
                       )}
@@ -817,7 +817,7 @@ export default function CustomerDetailsScreen({ route }) {
                             onPress={() => handleUpdateDeviceStatus(repair, 'Delivered')}
                             activeOpacity={0.7}
                           >
-                            <Feather name="check-circle" size={13} color="#FFFFFF" style={{ marginRight: 5 }} />
+                            <Feather name="check-circle" size={13} color={colors.textInverse} style={{ marginRight: 5 }} />
                             <Text style={styles.deviceHandoverBtnText}>Deliver & Collect</Text>
                           </TouchableOpacity>
                         ) : (
@@ -826,7 +826,7 @@ export default function CustomerDetailsScreen({ route }) {
                             onPress={() => handleUpdateDeviceStatus(repair, 'Ready for Delivery')}
                             activeOpacity={0.7}
                           >
-                            <Feather name="bell" size={13} color="#FFFFFF" style={{ marginRight: 5 }} />
+                            <Feather name="bell" size={13} color={colors.textInverse} style={{ marginRight: 5 }} />
                             <Text style={styles.deviceReadyBtnText}>Mark Ready</Text>
                           </TouchableOpacity>
                         )
@@ -882,7 +882,7 @@ export default function CustomerDetailsScreen({ route }) {
             {Boolean(customer.phone && customer.phone.replace(/[^0-9]/g, '').length >= 6) && (
               <View style={styles.quickActionsRow}>
                 <TouchableOpacity style={styles.quickCallBtn} onPress={handleCall} activeOpacity={0.8}>
-                  <Feather name="phone-call" size={14} color="#FFFFFF" style={{ marginRight: 6 }} />
+                  <Feather name="phone-call" size={14} color={colors.textInverse} style={{ marginRight: 6 }} />
                   <Text style={styles.quickBtnText}>Call</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
@@ -891,7 +891,7 @@ export default function CustomerDetailsScreen({ route }) {
                   activeOpacity={0.8}
                 >
                   <FontAwesome5 name="whatsapp" size={15} color="#FFFFFF" style={{ marginRight: 6 }} />
-                  <Text style={styles.quickBtnText}>WhatsApp</Text>
+                  <Text style={[styles.quickBtnText, { color: '#FFFFFF' }]}>WhatsApp</Text>
                 </TouchableOpacity>
               </View>
             )}
@@ -952,7 +952,7 @@ export default function CustomerDetailsScreen({ route }) {
                 disabled={savingCustomer}
               >
                 {savingCustomer ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <ActivityIndicator size="small" color={colors.textInverse} />
                 ) : (
                   <Text style={styles.editSaveText}>Save Changes</Text>
                 )}
@@ -1025,9 +1025,9 @@ const styles = StyleSheet.create({
     width: 52,
     height: 52,
     borderRadius: 26,
-    backgroundColor: '#EFF6FF',
+    backgroundColor: colors.surfaceElevated,
     borderWidth: 1.5,
-    borderColor: '#BFDBFE',
+    borderColor: colors.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 14,
@@ -1100,7 +1100,7 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.md,
   },
   quickBtnText: {
-    color: '#FFFFFF',
+    color: colors.textInverse,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -1125,17 +1125,17 @@ const styles = StyleSheet.create({
     color: colors.primary,
   },
   activeJobsPill: {
-    backgroundColor: '#EFF6FF',
+    backgroundColor: colors.surfaceElevated,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#BFDBFE',
+    borderColor: colors.borderStrong,
   },
   activeJobsText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#1D4ED8',
+    color: colors.primary,
   },
   khataGrid: {
     flexDirection: 'row',
@@ -1222,7 +1222,7 @@ const styles = StyleSheet.create({
     ...shadows.card,
   },
   addDeviceBtnText: {
-    color: '#FFFFFF',
+    color: colors.textInverse,
     fontSize: 12,
     fontWeight: '700',
   },
@@ -1289,69 +1289,69 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   pillInProgress: {
-    backgroundColor: '#FEF3C7',
-    borderColor: '#FDE68A',
+    backgroundColor: colors.lowStockBg,
+    borderColor: colors.borderStrong,
   },
   pillInquiry: {
-    backgroundColor: '#FEF3C7',
-    borderColor: '#F59E0B',
+    backgroundColor: colors.lowStockBg,
+    borderColor: colors.borderStrong,
   },
   pillReady: {
-    backgroundColor: '#D1FAE5',
-    borderColor: '#A7F3D0',
+    backgroundColor: colors.inStockBg,
+    borderColor: colors.borderStrong,
   },
   pillDelivered: {
-    backgroundColor: '#F1F5F9',
-    borderColor: '#E2E8F0',
+    backgroundColor: colors.surfaceElevated,
+    borderColor: colors.border,
   },
   deviceStatusText: {
     fontSize: 11,
     fontWeight: '700',
   },
   textInProgress: {
-    color: '#B45309',
+    color: colors.lowStock,
   },
   textInquiry: {
-    color: '#B45309',
+    color: colors.lowStock,
     fontWeight: '800',
   },
   textReady: {
-    color: '#065F46',
+    color: colors.inStock,
   },
   textDelivered: {
-    color: '#475569',
+    color: colors.textSecondary,
   },
   inquiryBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FEF3C7',
+    backgroundColor: colors.lowStockBg,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: borderRadius.sm,
     borderWidth: 1,
-    borderColor: '#FDE68A',
+    borderColor: colors.borderStrong,
     marginLeft: 6,
   },
   inquiryBadgeText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#B45309',
+    color: colors.lowStock,
   },
   convertedBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#D1FAE5',
+    backgroundColor: colors.inStockBg,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: borderRadius.sm,
     borderWidth: 1,
-    borderColor: '#A7F3D0',
+    borderColor: colors.borderStrong,
     marginLeft: 6,
   },
   convertedBadgeText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#059669',
+    color: colors.inStock,
   },
   addPhoneBtn: {
     flex: 1,
@@ -1375,14 +1375,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#ECFDF5',
+    backgroundColor: colors.inStockBg,
     borderWidth: 1,
-    borderColor: '#A7F3D0',
+    borderColor: colors.borderStrong,
     height: 36,
     borderRadius: borderRadius.md,
   },
   convertedDeviceBadgeText: {
-    color: '#059669',
+    color: colors.inStock,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -1391,14 +1391,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#059669',
+    backgroundColor: colors.inStock,
     paddingHorizontal: 14,
     height: 36,
     borderRadius: borderRadius.md,
     ...shadows.card,
   },
   convertInquiryBtnText: {
-    color: '#FFFFFF',
+    color: colors.textInverse,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -1419,7 +1419,7 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
   },
   overdueBadge: {
-    backgroundColor: '#FEE2E2',
+    backgroundColor: colors.outOfStockBg,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
@@ -1428,7 +1428,7 @@ const styles = StyleSheet.create({
   overdueBadgeText: {
     fontSize: 9,
     fontWeight: '800',
-    color: '#DC2626',
+    color: colors.outOfStock,
   },
   deviceKhataRow: {
     backgroundColor: colors.surfaceSubtle,
@@ -1453,8 +1453,8 @@ const styles = StyleSheet.create({
   deviceWaBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#ECFDF5',
-    borderColor: '#A7F3D0',
+    backgroundColor: colors.inStockBg,
+    borderColor: colors.borderStrong,
     borderWidth: 1,
     paddingHorizontal: 10,
     height: 32,
@@ -1463,12 +1463,12 @@ const styles = StyleSheet.create({
   deviceWaBtnText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#065F46',
+    color: colors.inStock,
   },
   deviceReadyBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#059669',
+    backgroundColor: colors.inStock,
     paddingHorizontal: 12,
     height: 32,
     borderRadius: borderRadius.sm,
@@ -1476,7 +1476,7 @@ const styles = StyleSheet.create({
   deviceReadyBtnText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: colors.textInverse,
   },
   deviceHandoverBtn: {
     flexDirection: 'row',
@@ -1489,7 +1489,7 @@ const styles = StyleSheet.create({
   deviceHandoverBtnText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: colors.textInverse,
   },
   deviceReopenBtn: {
     flexDirection: 'row',
@@ -1512,7 +1512,7 @@ const styles = StyleSheet.create({
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.6)',
+    backgroundColor: 'rgba(0, 0, 0, 0.72)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 20,
@@ -1573,6 +1573,6 @@ const styles = StyleSheet.create({
   editSaveText: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: colors.textInverse,
   },
 });

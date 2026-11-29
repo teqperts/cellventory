@@ -1,57 +1,59 @@
 // constants/theme.js
 
 export const colors = {
-  // Brand colors
-  primary: '#1B3C57',       // Deep Slate Navy
-  primaryLight: '#2C5A7D',
-  primaryDark: '#12283A',
-  accent: '#2563EB',        // Modern Royal Blue
-  teqperts: '#0078D7',      // Teqperts Brand Azure Blue (matches logo)
-  teqpertsLight: '#EBF5FE',
+  // Brand / Monochromatic Brushed Metal
+  primary: '#E2E8F0',       // Brushed Silver (primary CTAs, active highlights)
+  primaryLight: '#F8FAFC',
+  primaryDark: '#CBD5E1',
+  accent: '#94A3B8',        // Steel Slate accent
+  teqperts: '#CBD5E1',
+  teqpertsLight: 'rgba(226, 232, 240, 0.10)',
 
   // Surfaces & Backgrounds
-  background: '#F8FAFC',    // Slate 50
-  surface: '#FFFFFF',
-  surfaceSubtle: '#F1F5F9', // Slate 100
-  border: '#E2E8F0',        // Slate 200
-  borderFocus: '#2563EB',
+  background: '#141821',    // Obsidian Canvas (matches app.json & KeyAccessScreen)
+  surface: '#1B202B',       // Elevated Card / Header / Tab Bar
+  surfaceElevated: '#232938', // Inputs, pills, secondary buttons
+  surfaceSubtle: '#0F131A', // Recessed wells, summary strips
+  border: 'rgba(226, 232, 240, 0.12)',
+  borderStrong: 'rgba(226, 232, 240, 0.22)',
+  borderFocus: '#E2E8F0',
 
   // Typography
-  textPrimary: '#0F172A',   // Slate 900
-  textSecondary: '#475569', // Slate 600
-  textMuted: '#94A3B8',     // Slate 400
-  textInverse: '#FFFFFF',
+  textPrimary: '#F8FAFC',   // Crisp Silver-White
+  textSecondary: '#94A3B8', // Slate 400
+  textMuted: '#64748B',     // Slate 500
+  textInverse: '#0F131A',   // Dark text on primary silver buttons
 
-  // Stock Status Health
-  inStock: '#10B981',       // Emerald 500
-  inStockBg: '#ECFDF5',
-  lowStock: '#F59E0B',      // Amber 500
-  lowStockBg: '#FFFBEB',
-  outOfStock: '#EF4444',    // Red 500
-  outOfStockBg: '#FEF2F2',
+  // Dark-mode Status Health (muted translucent pills)
+  inStock: '#34D399',       // Emerald 400
+  inStockBg: 'rgba(16, 185, 129, 0.14)',
+  lowStock: '#FBBF24',      // Amber 400
+  lowStockBg: 'rgba(245, 158, 11, 0.14)',
+  outOfStock: '#F87171',    // Red 400
+  outOfStockBg: 'rgba(239, 68, 68, 0.14)',
 };
 
 export const shadows = {
   card: {
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 3,
-    elevation: 2,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.28,
+    shadowRadius: 6,
+    elevation: 3,
   },
   floating: {
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.08,
-    shadowRadius: 8,
-    elevation: 4,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.4,
+    shadowRadius: 12,
+    elevation: 6,
   },
   header: {
-    shadowColor: '#0F172A',
+    shadowColor: '#000000',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 4,
-    elevation: 3,
+    shadowOpacity: 0.3,
+    shadowRadius: 6,
+    elevation: 4,
   },
 };
 

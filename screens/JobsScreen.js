@@ -360,7 +360,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceSubtle,
   },
   filterCountSelected: {
-    backgroundColor: 'rgba(255,255,255,0.2)',
+    backgroundColor: 'rgba(15, 19, 26, 0.16)',
   },
   filterCountText: {
     color: colors.textSecondary,
