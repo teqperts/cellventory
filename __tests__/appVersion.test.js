@@ -135,10 +135,10 @@ describe('appVersion metadata helpers', () => {
       delete process.env.EXPO_PUBLIC_APP_VERSION;
 
       process.env.EXPO_PUBLIC_APP_VARIANT = 'development';
-      expect(resolveConfig({}).version).toBe('1.1.0');
+      expect(resolveConfig({}).version).toBe('1.0.0.0');
 
       process.env.EXPO_PUBLIC_APP_VARIANT = 'preview';
-      expect(resolveConfig({}).version).toBe('1.0.1');
+      expect(resolveConfig({}).version).toBe('1.0.0.0');
 
       process.env.EXPO_PUBLIC_APP_VARIANT = 'production';
       expect(resolveConfig({}).version).toBe('1.0.0');

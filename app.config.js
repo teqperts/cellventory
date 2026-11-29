@@ -1,8 +1,8 @@
 const appJson = require('./app.json');
 
 const PROFILE_VERSIONS = {
-  development: '1.1.0',
-  preview: '1.0.1',
+  development: '1.0.0.0',
+  preview: '1.0.0.0',
   production: appJson.expo.version || '1.0.0',
 };
 
