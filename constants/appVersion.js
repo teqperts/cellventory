@@ -4,8 +4,43 @@ import * as Updates from 'expo-updates';
 import appConfig from '../app.json';
 
 export const APP_RELEASE_STAGE = 'Beta';
-export const APP_VERSION = appConfig?.expo?.version || '1.0.0';
 export const APP_FALLBACK_UPDATE_DATE = '2026-11-28T12:35:00+05:30';
+
+/**
+ * Resolves the active app version from OTA/embedded manifest, build-time env, or app.json fallback.
+ */
+export function resolveAppVersion(updatesSource = Updates) {
+  const manifestVersion = updatesSource?.manifest?.extra?.expoClient?.version;
+  if (typeof manifestVersion === 'string' && manifestVersion.trim()) {
+    return manifestVersion.trim();
+  }
+
+  const envVersion = process.env.EXPO_PUBLIC_APP_VERSION;
+  if (typeof envVersion === 'string' && envVersion.trim()) {
+    return envVersion.trim();
+  }
+
+  return appConfig?.expo?.version || '1.0.0';
+}
+
+/**
+ * Resolves the active channel/variant from expo-updates or build-time EXPO_PUBLIC_APP_VARIANT.
+ */
+export function resolveAppChannel(updatesSource = Updates) {
+  const channel = updatesSource?.channel;
+  if (typeof channel === 'string' && channel.trim()) {
+    return channel.trim();
+  }
+
+  const envVariant = process.env.EXPO_PUBLIC_APP_VARIANT;
+  if (typeof envVariant === 'string' && envVariant.trim()) {
+    return envVariant.trim();
+  }
+
+  return null;
+}
+
+export const APP_VERSION = resolveAppVersion(Updates);
 
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -55,9 +90,9 @@ export function formatUpdateDateTime(dateInput) {
  * Normalizes metadata for a newly discovered OTA update manifest from Updates.checkForUpdateAsync().
  */
 export function buildAvailableUpdateInfo(manifest, updatesSource = Updates) {
-  const channel = updatesSource?.channel || null;
+  const channel = resolveAppChannel(updatesSource);
   const stage = getReleaseStageForChannel(channel);
-  const version = manifest?.extra?.expoClient?.version || APP_VERSION;
+  const version = manifest?.extra?.expoClient?.version || resolveAppVersion(updatesSource);
   const createdAt = manifest?.createdAt || null;
   const updateId = manifest?.id ? String(manifest.id) : null;
 
@@ -75,11 +110,12 @@ export function buildAvailableUpdateInfo(manifest, updatesSource = Updates) {
 }
 
 /**
- * Returns the display version string, e.g. "v1.0.0 Beta", "v1.0.0 Preview", or "v1.0.0".
+ * Returns the display version string, e.g. "v1.1.0 Beta", "v1.0.1 Preview", or "v1.0.0".
  */
 export function getFormattedAppVersion(updatesSource = Updates) {
-  const stage = getReleaseStageForChannel(updatesSource?.channel);
-  return stage ? `v${APP_VERSION} ${stage}` : `v${APP_VERSION}`;
+  const version = resolveAppVersion(updatesSource);
+  const stage = getReleaseStageForChannel(resolveAppChannel(updatesSource));
+  return stage ? `v${version} ${stage}` : `v${version}`;
 }
 
 /**
@@ -89,14 +125,15 @@ export function getFormattedAppVersion(updatesSource = Updates) {
 export function getAppUpdateInfo(updatesSource = Updates) {
   const sourceDate = updatesSource?.createdAt || APP_FALLBACK_UPDATE_DATE;
   const formattedDate = formatUpdateDate(sourceDate);
-  const channel = updatesSource?.channel || null;
+  const version = resolveAppVersion(updatesSource);
+  const channel = resolveAppChannel(updatesSource);
   const stage = getReleaseStageForChannel(channel);
   const updateIdShort = updatesSource?.updateId ? String(updatesSource.updateId).slice(0, 8) : null;
 
   return {
-    version: APP_VERSION,
+    version,
     stage,
-    versionLabel: stage ? `v${APP_VERSION} ${stage}` : `v${APP_VERSION}`,
+    versionLabel: stage ? `v${version} ${stage}` : `v${version}`,
     formattedDate,
     channel,
     updateIdShort,

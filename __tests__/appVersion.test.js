@@ -8,6 +8,7 @@ const mockUpdates = {
 };
 
 jest.mock('expo-updates', () => mockUpdates);
+jest.mock('expo/virtual/env', () => ({ env: process.env }));
 
 import {
   APP_VERSION,
@@ -82,5 +83,65 @@ describe('appVersion metadata helpers', () => {
     expect(info.versionLabel).toBe('v1.0.2 Beta');
     expect(info.channel).toBe('development');
     expect(info.formattedDateTime).toBe('28 Nov 2026, 1:18 PM');
+  });
+
+  describe('build-profile version and variant resolution', () => {
+    const origVariant = process.env.EXPO_PUBLIC_APP_VARIANT;
+    const origVersion = process.env.EXPO_PUBLIC_APP_VERSION;
+    const origProfile = process.env.EAS_BUILD_PROFILE;
+
+    afterEach(() => {
+      if (origVariant === undefined) delete process.env.EXPO_PUBLIC_APP_VARIANT;
+      else process.env.EXPO_PUBLIC_APP_VARIANT = origVariant;
+
+      if (origVersion === undefined) delete process.env.EXPO_PUBLIC_APP_VERSION;
+      else process.env.EXPO_PUBLIC_APP_VERSION = origVersion;
+
+      if (origProfile === undefined) delete process.env.EAS_BUILD_PROFILE;
+      else process.env.EAS_BUILD_PROFILE = origProfile;
+    });
+
+    it('falls back to EXPO_PUBLIC_APP_VARIANT and EXPO_PUBLIC_APP_VERSION when expo-updates is empty', () => {
+      process.env.EXPO_PUBLIC_APP_VARIANT = 'preview';
+      process.env.EXPO_PUBLIC_APP_VERSION = '1.0.1';
+
+      const info = getAppUpdateInfo({ channel: null, manifest: null });
+      expect(info.stage).toBe('Preview');
+      expect(info.version).toBe('1.0.1');
+      expect(info.versionLabel).toBe('v1.0.1 Preview');
+
+      process.env.EXPO_PUBLIC_APP_VARIANT = 'development';
+      process.env.EXPO_PUBLIC_APP_VERSION = '1.1.0';
+
+      const devInfo = getAppUpdateInfo({ channel: null, manifest: null });
+      expect(devInfo.stage).toBe('Beta');
+      expect(devInfo.version).toBe('1.1.0');
+      expect(devInfo.versionLabel).toBe('v1.1.0 Beta');
+    });
+
+    it('prefers manifest expoClient.version over EXPO_PUBLIC_APP_VERSION', () => {
+      process.env.EXPO_PUBLIC_APP_VERSION = '1.0.1';
+
+      const info = getAppUpdateInfo({
+        channel: 'preview',
+        manifest: { extra: { expoClient: { version: '1.0.9' } } },
+      });
+      expect(info.version).toBe('1.0.9');
+      expect(info.versionLabel).toBe('v1.0.9 Preview');
+    });
+
+    it('resolves distinct versions per profile in app.config.js', () => {
+      const resolveConfig = require('../app.config.js');
+      delete process.env.EXPO_PUBLIC_APP_VERSION;
+
+      process.env.EXPO_PUBLIC_APP_VARIANT = 'development';
+      expect(resolveConfig({}).version).toBe('1.1.0');
+
+      process.env.EXPO_PUBLIC_APP_VARIANT = 'preview';
+      expect(resolveConfig({}).version).toBe('1.0.1');
+
+      process.env.EXPO_PUBLIC_APP_VARIANT = 'production';
+      expect(resolveConfig({}).version).toBe('1.0.0');
+    });
   });
 });
