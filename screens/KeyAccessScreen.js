@@ -10,7 +10,6 @@ import {
   StyleSheet,
   Text,
   TouchableOpacity,
-  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -19,25 +18,10 @@ import { auth } from '../config/firebase';
 import { getAppUpdateInfo } from '../constants/appVersion';
 import { borderRadius } from '../constants/theme';
 
-const CANVAS_BG = '#090E17';
-const HERO_CARD_BG = '#0C1423';
-const SIGNIN_CARD_BG = '#0F1726';
-const CARD_BORDER = 'rgba(148, 163, 184, 0.16)';
-
-const FEATURE_PILLS = [
-  {
-    icon: 'zap',
-    label: '100% Offline Ready',
-  },
-  {
-    icon: 'maximize',
-    label: 'IMEI Barcode Scanner',
-  },
-  {
-    icon: 'credit-card',
-    label: 'Repair Khata',
-  },
-];
+const CANVAS_BG = '#141821';
+const CARD_BG = '#1B202B';
+const CARD_BORDER = 'rgba(226, 232, 240, 0.12)';
+const ICON_BORDER = 'rgba(226, 232, 240, 0.16)';
 
 function AndroidGoogleSignInButton() {
   const [firebaseLoading, setFirebaseLoading] = useState(false);
@@ -122,7 +106,7 @@ function AndroidGoogleSignInButton() {
       >
         {isBusy ? (
           <View style={styles.googleButtonInner}>
-            <ActivityIndicator size="small" color="#0F172A" />
+            <ActivityIndicator size="small" color={CANVAS_BG} />
             <Text style={styles.googleButtonText}>Signing in...</Text>
           </View>
         ) : (
@@ -132,7 +116,7 @@ function AndroidGoogleSignInButton() {
               style={styles.googleIcon}
               resizeMode="contain"
             />
-            <Text style={styles.googleButtonText}>Sign in with Google</Text>
+            <Text style={styles.googleButtonText}>Continue with Google</Text>
           </View>
         )}
       </TouchableOpacity>
@@ -142,8 +126,6 @@ function AndroidGoogleSignInButton() {
 
 export default function KeyAccessScreen() {
   const appInfo = getAppUpdateInfo();
-  const { width } = useWindowDimensions();
-  const isCompact = width < 380;
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
@@ -153,101 +135,54 @@ export default function KeyAccessScreen() {
         barStyle="light-content"
       />
 
-      {/* Subtle Ambient Background Glows */}
-      <View pointerEvents="none" style={styles.glowTopRight} />
-      <View pointerEvents="none" style={styles.glowMidRight} />
-
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         bounces={false}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.container}>
-          {/* Centered Brand Header */}
-          <View style={styles.brandHeader}>
-            <Image
-              source={require('../assets/splash-icon.png')}
-              style={styles.emblem}
-              resizeMode="contain"
-              accessibilityLabel="Cellventory emblem"
-            />
-            <Text style={styles.brandWordmark}>cellventory</Text>
-            <View style={styles.bylineRow}>
-              <Text style={styles.bylinePrefix}>by</Text>
-              <View style={styles.tpMark}>
-                <Text style={styles.tpMarkText}>tp</Text>
+          <View style={styles.mainContent}>
+            {/* Centered Brand Identity */}
+            <View style={styles.brandHeader}>
+              <View style={styles.iconFrame}>
+                <Image
+                  source={require('../assets/icon.png')}
+                  style={styles.appIcon}
+                  resizeMode="cover"
+                  accessibilityLabel="Cellventory app icon"
+                />
               </View>
-              <Text style={styles.bylineBrand}>teqperts</Text>
+              <Text style={styles.brandWordmark}>cellventory</Text>
+              <Text style={styles.tagline}>Smart inventory & repair ops</Text>
             </View>
-          </View>
 
-          {/* Top Hero Value Proposition Card */}
-          <View style={styles.heroCard}>
-            <View style={styles.eyebrowPill}>
-              <Text style={styles.eyebrowStar}>✦</Text>
-              <Text style={styles.eyebrowPillText}>
-                BUILT FOR INDEPENDENT SHOPS
+            {/* Clean Sign-In Card */}
+            <View style={styles.signInCard}>
+              <Text style={styles.signInTitle}>Sign in</Text>
+              <Text style={styles.signInSubtitle}>
+                Continue with Google to access your shop.
               </Text>
-            </View>
 
-            <Text style={[styles.heroTitle, isCompact && styles.heroTitleCompact]}>
-              A better way to run{'\n'}
-              <Text style={styles.heroTitleBlue}>your </Text>
-              <Text style={styles.heroTitleLightBlue}>shop.</Text>
-            </Text>
-
-            <Text style={styles.heroSubtitle}>
-              Smart Inventory, IMEI Tracking & Repair Ops
-            </Text>
-
-            {/* Feature Pills */}
-            <View style={styles.pillsWrap}>
-              {FEATURE_PILLS.map((pill) => (
-                <View key={pill.label} style={styles.featurePill}>
-                  <Feather name={pill.icon} size={13} color="#60A5FA" />
-                  <Text style={styles.featurePillText}>{pill.label}</Text>
-                </View>
-              ))}
+              <View style={styles.ctaBox}>
+                {Platform.OS === 'android' ? (
+                  <AndroidGoogleSignInButton />
+                ) : (
+                  <View style={styles.platformNotice}>
+                    <Feather name="info" size={16} color="#94A3B8" />
+                    <Text style={styles.platformNoticeText}>
+                      Google sign-in is currently available on Android only.
+                    </Text>
+                  </View>
+                )}
+              </View>
             </View>
           </View>
 
-          {/* Bottom Google Sign-In Card */}
-          <View style={styles.signInCard}>
-            <Text style={styles.signInEyebrow}>GET STARTED</Text>
-            <Text style={styles.signInTitle}>Continue with Google</Text>
-            <Text style={styles.signInSubtitle}>
-              Sign in to submit your shop details and request access.
-            </Text>
-
-            <View style={styles.ctaBox}>
-              {Platform.OS === 'android' ? (
-                <AndroidGoogleSignInButton />
-              ) : (
-                <View style={styles.platformNotice}>
-                  <Feather name="info" size={16} color="#94A3B8" />
-                  <Text style={styles.platformNoticeText}>
-                    Google sign-in is currently available on Android only.
-                  </Text>
-                </View>
-              )}
-            </View>
-
-            <View style={styles.cardDivider} />
-
-            <View style={styles.accessNoteRow}>
-              <Feather name="lock" size={13} color="#94A3B8" />
-              <Text style={styles.accessNoteText}>
-                Access opens after your request is approved.
-              </Text>
-            </View>
-          </View>
-
-          {/* Footer */}
+          {/* Minimal Footer */}
           <View style={styles.footer}>
-            <Text style={styles.footerPrimary}>
-              {appInfo.versionLabel} • Updated {appInfo.formattedDate}
+            <Text style={styles.footerText}>
+              {appInfo.versionLabel} • teqperts
             </Text>
-            <Text style={styles.footerSecondary}>Offline-first by design</Text>
           </View>
         </View>
       </ScrollView>
@@ -260,187 +195,77 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: CANVAS_BG,
   },
-  glowTopRight: {
-    position: 'absolute',
-    top: -60,
-    right: -70,
-    width: 260,
-    height: 260,
-    borderRadius: 130,
-    backgroundColor: 'rgba(37, 99, 235, 0.14)',
-  },
-  glowMidRight: {
-    position: 'absolute',
-    top: 260,
-    right: -90,
-    width: 280,
-    height: 280,
-    borderRadius: 140,
-    backgroundColor: 'rgba(14, 165, 233, 0.10)',
-  },
   scrollContent: {
     flexGrow: 1,
-    paddingHorizontal: 18,
-    paddingTop: 14,
-    paddingBottom: 16,
+    paddingHorizontal: 24,
+    paddingTop: 24,
+    paddingBottom: 20,
   },
   container: {
     flex: 1,
     width: '100%',
-    maxWidth: 440,
+    maxWidth: 400,
     alignSelf: 'center',
+    justifyContent: 'space-between',
+  },
+  mainContent: {
+    flex: 1,
+    justifyContent: 'center',
   },
   brandHeader: {
     alignItems: 'center',
-    marginBottom: 18,
+    marginBottom: 32,
   },
-  emblem: {
-    width: 54,
-    height: 54,
-    marginBottom: 6,
+  iconFrame: {
+    width: 84,
+    height: 84,
+    borderRadius: 22,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: ICON_BORDER,
+    backgroundColor: CARD_BG,
+    marginBottom: 16,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.4,
+    shadowRadius: 16,
+    elevation: 8,
+  },
+  appIcon: {
+    width: '100%',
+    height: '100%',
   },
   brandWordmark: {
-    color: '#2E7CF6',
+    color: '#F8FAFC',
     fontSize: 28,
     fontWeight: '800',
-    letterSpacing: -0.7,
+    letterSpacing: -0.6,
     lineHeight: 32,
   },
-  bylineRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    marginTop: 4,
-  },
-  bylinePrefix: {
+  tagline: {
     color: '#94A3B8',
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '500',
-  },
-  tpMark: {
-    borderWidth: 1,
-    borderColor: '#64748B',
-    borderRadius: 4,
-    paddingHorizontal: 3.5,
-    paddingVertical: 0.5,
-  },
-  tpMarkText: {
-    color: '#E2E8F0',
-    fontSize: 9.5,
-    fontWeight: '800',
-    letterSpacing: -0.3,
-  },
-  bylineBrand: {
-    color: '#E2E8F0',
-    fontSize: 12.5,
-    fontWeight: '700',
-    letterSpacing: 0.1,
-  },
-  heroCard: {
-    backgroundColor: HERO_CARD_BG,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: CARD_BORDER,
-    padding: 20,
-    paddingBottom: 24,
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  eyebrowPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    gap: 6,
-    backgroundColor: 'rgba(30, 58, 138, 0.34)',
-    borderWidth: 1,
-    borderColor: 'rgba(96, 165, 250, 0.32)',
-    borderRadius: borderRadius.full,
-    paddingHorizontal: 11,
-    paddingVertical: 5,
-    marginBottom: 14,
-  },
-  eyebrowStar: {
-    color: '#60A5FA',
-    fontSize: 11,
-  },
-  eyebrowPillText: {
-    color: '#BFDBFE',
-    fontSize: 10.5,
-    fontWeight: '700',
-    letterSpacing: 0.9,
-  },
-  heroTitle: {
-    color: '#F8FAFC',
-    fontSize: 27,
-    fontWeight: '800',
-    lineHeight: 33,
-    letterSpacing: -0.6,
-  },
-  heroTitleCompact: {
-    fontSize: 24,
-    lineHeight: 30,
-  },
-  heroTitleBlue: {
-    color: '#3B82F6',
-  },
-  heroTitleLightBlue: {
-    color: '#60A5FA',
-  },
-  heroSubtitle: {
-    color: '#94A3B8',
-    fontSize: 13.5,
-    fontWeight: '500',
-    lineHeight: 19,
-    marginTop: 8,
-  },
-  pillsWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginTop: 16,
-  },
-  featurePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: 'rgba(30, 41, 59, 0.78)',
-    borderWidth: 1,
-    borderColor: 'rgba(148, 163, 184, 0.2)',
-    borderRadius: borderRadius.full,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-  },
-  featurePillText: {
-    color: '#E2E8F0',
-    fontSize: 12,
-    fontWeight: '600',
+    marginTop: 6,
   },
   signInCard: {
-    backgroundColor: SIGNIN_CARD_BG,
-    borderRadius: 22,
+    backgroundColor: CARD_BG,
+    borderRadius: 20,
     borderWidth: 1,
     borderColor: CARD_BORDER,
-    padding: 20,
-    marginTop: 14,
-  },
-  signInEyebrow: {
-    color: '#38BDF8',
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.2,
+    padding: 22,
   },
   signInTitle: {
     color: '#F8FAFC',
-    fontSize: 22,
-    fontWeight: '800',
-    letterSpacing: -0.4,
-    marginTop: 4,
+    fontSize: 20,
+    fontWeight: '700',
+    letterSpacing: -0.3,
   },
   signInSubtitle: {
     color: '#94A3B8',
     fontSize: 13.5,
     lineHeight: 19,
-    marginTop: 5,
+    marginTop: 4,
   },
   ctaBox: {
     marginTop: 18,
@@ -466,9 +291,9 @@ const styles = StyleSheet.create({
   },
   googlePillButton: {
     width: '100%',
-    height: 52,
+    height: 50,
     borderRadius: borderRadius.full,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#F8FAFC',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 20,
@@ -487,8 +312,8 @@ const styles = StyleSheet.create({
     height: 20,
   },
   googleButtonText: {
-    color: '#0F172A',
-    fontSize: 15.5,
+    color: CANVAS_BG,
+    fontSize: 15,
     fontWeight: '700',
     letterSpacing: -0.2,
   },
@@ -496,9 +321,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 9,
-    backgroundColor: 'rgba(30, 41, 59, 0.72)',
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
     borderWidth: 1,
-    borderColor: 'rgba(148, 163, 184, 0.18)',
+    borderColor: 'rgba(226, 232, 240, 0.1)',
     borderRadius: borderRadius.md,
     padding: 13,
   },
@@ -508,38 +333,13 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
   },
-  cardDivider: {
-    height: 1,
-    backgroundColor: 'rgba(148, 163, 184, 0.12)',
-    marginTop: 18,
-    marginBottom: 14,
-  },
-  accessNoteRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-  },
-  accessNoteText: {
-    color: '#94A3B8',
-    fontSize: 12.5,
-    fontWeight: '500',
-  },
   footer: {
     alignItems: 'center',
-    marginTop: 'auto',
-    paddingTop: 18,
-    paddingBottom: 4,
-    gap: 3,
+    paddingTop: 16,
   },
-  footerPrimary: {
-    color: '#94A3B8',
-    fontSize: 12,
-    fontWeight: '500',
-  },
-  footerSecondary: {
+  footerText: {
     color: '#64748B',
-    fontSize: 11.5,
+    fontSize: 12,
     fontWeight: '500',
   },
 });
