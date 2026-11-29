@@ -1,6 +1,5 @@
 import { Feather, FontAwesome5, Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import { debounce } from 'lodash';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
@@ -82,20 +81,31 @@ export default function HomeScreen() {
   );
 
   const debouncedSearch = useMemo(() => {
-    return debounce(async (text) => {
-      if (!text.trim()) {
-        setResults([]);
-        return;
-      }
+    let timerId = null;
+    const fn = (text) => {
+      if (timerId) clearTimeout(timerId);
+      timerId = setTimeout(async () => {
+        if (!text.trim()) {
+          setResults([]);
+          return;
+        }
 
-      try {
-        const found = await searchItems(text);
-        setResults(found);
-      } catch (err) {
-        console.error('Search error:', err);
-        Alert.alert('❌ Search failed');
+        try {
+          const found = await searchItems(text);
+          setResults(found);
+        } catch (err) {
+          console.error('Search error:', err);
+          Alert.alert('❌ Search failed');
+        }
+      }, 300);
+    };
+    fn.cancel = () => {
+      if (timerId) {
+        clearTimeout(timerId);
+        timerId = null;
       }
-    }, 300);
+    };
+    return fn;
   }, []);
 
   const handleInputChange = (text) => {

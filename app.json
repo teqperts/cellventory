@@ -65,7 +65,16 @@
           }
         }
       ],
-      "expo-web-browser",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableProguardInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true,
+            "useLegacyPackaging": false
+          }
+        }
+      ],
       "react-native-nitro-google-signin"
     ],
     "updates": {
