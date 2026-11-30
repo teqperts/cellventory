@@ -12,7 +12,7 @@
       "resizeMode": "cover",
       "backgroundColor": "#141821"
     },
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "dark",
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": true

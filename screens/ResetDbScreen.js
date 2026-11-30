@@ -1,10 +1,10 @@
 import { Feather } from '@expo/vector-icons';
-import { Picker } from '@react-native-picker/picker';
 import { useNavigation } from '@react-navigation/native';
 import { useEffect, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import FormPicker from '../components/FormPicker';
 import { borderRadius, colors, shadows } from '../constants/theme';
 import { getDatabase } from '../database/Helper';
 
@@ -97,17 +97,12 @@ export default function ResetDbScreen() {
 
         <View style={styles.card}>
           <Text style={styles.label}>Select Table:</Text>
-          <View style={styles.pickerWrapper}>
-            <Picker
-              selectedValue={tableName}
-              onValueChange={(value) => setTableName(value)}
-              style={styles.picker}
-            >
-              {knownTables.map((table) => (
-                <Picker.Item key={table} label={table} value={table} />
-              ))}
-            </Picker>
-          </View>
+          <FormPicker
+            selectedValue={tableName}
+            onValueChange={(value) => setTableName(value)}
+            options={knownTables}
+            placeholder="Select Table"
+          />
 
           <Text style={styles.info}>
             Selected Table: <Text style={{ fontWeight: '700', color: colors.primary }}>{tableName}</Text> ({recordCount} rows)
@@ -169,17 +164,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.textSecondary,
     marginBottom: 6,
-  },
-  pickerWrapper: {
-    backgroundColor: colors.surfaceSubtle,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    marginBottom: 15,
-  },
-  picker: {
-    height: 50,
-    color: colors.textPrimary,
   },
   info: {
     fontSize: 14,
