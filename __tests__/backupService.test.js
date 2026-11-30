@@ -74,24 +74,30 @@ describe('BackupService', () => {
       mockGetAllAsync
         .mockResolvedValueOnce([{ id: 1, name: 'iPhone 13 Screen', quantity: 4 }]) // items
         .mockResolvedValueOnce([{ id: 1, phone: '9876543210', name: 'Ravi' }]) // customers
+        .mockResolvedValueOnce([{ id: 1, customer_id: 1, model: 'iPhone 13' }]) // devices
+        .mockResolvedValueOnce([{ id: 1, customer_name: 'Amit', status: 'Open' }]) // enquiries
         .mockResolvedValueOnce([{ id: 1, customer_id: 1, issue: 'Broken display' }]) // repairs
         .mockResolvedValueOnce([{ id: 1, item_name: 'Back Cover', sold_price: 250 }]) // sales
         .mockResolvedValueOnce([{ id: 1, movement_type: 'restock' }]); // inventory movements
 
       const snapshot = await createDatabaseSnapshot();
 
-      expect(snapshot.version).toBe('1.0.0');
+      expect(snapshot.version).toBe('2.0.0');
       expect(snapshot.shop_uid).toBe('user_test_123');
       expect(snapshot.shop_email).toBe('owner@cellventory.com');
       expect(snapshot.stats).toEqual({
         items_count: 1,
         customers_count: 1,
+        devices_count: 1,
+        enquiries_count: 1,
         repairs_count: 1,
         sales_count: 1,
         inventory_movements_count: 1,
       });
       expect(snapshot.data.items).toHaveLength(1);
       expect(snapshot.data.customers).toHaveLength(1);
+      expect(snapshot.data.devices).toHaveLength(1);
+      expect(snapshot.data.enquiries).toHaveLength(1);
       expect(snapshot.data.repairs).toHaveLength(1);
       expect(snapshot.data.sales).toHaveLength(1);
       expect(snapshot.data.inventory_movements).toHaveLength(1);
@@ -184,6 +190,8 @@ describe('BackupService', () => {
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
         .mockResolvedValueOnce([]);
 
       const res = await checkAndRunHourlyAutoBackup();
@@ -217,6 +225,10 @@ describe('BackupService', () => {
           text: jest.fn().mockResolvedValue(''),
         });
       mockGetAllAsync
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([])
@@ -276,11 +288,13 @@ describe('BackupService', () => {
       expect(mockWithTransactionAsync).toHaveBeenCalled();
       expect(mockRunAsync).toHaveBeenCalledWith('DELETE FROM items;');
       expect(mockRunAsync).toHaveBeenCalledWith('DELETE FROM customers;');
+      expect(mockRunAsync).toHaveBeenCalledWith('DELETE FROM devices;');
+      expect(mockRunAsync).toHaveBeenCalledWith('DELETE FROM enquiries;');
       expect(mockRunAsync).toHaveBeenCalledWith('DELETE FROM repairs;');
       expect(mockRunAsync).toHaveBeenCalledWith('DELETE FROM sales;');
       expect(mockRunAsync).toHaveBeenCalledWith(
-        expect.stringContaining('alt_phone'),
-        expect.arrayContaining(['9998880000', 1500, 500, 30])
+        expect.stringContaining('INSERT INTO customers'),
+        expect.arrayContaining([20, 'Sunil', '9998887776', '9998880000'])
       );
       expect(mockRunAsync).toHaveBeenCalledWith(
         expect.stringContaining('passcode_disabled'),

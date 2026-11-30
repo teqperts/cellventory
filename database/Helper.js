@@ -14,7 +14,7 @@ export async function getDatabase() {
     try {
       const db = await SQLite.openDatabaseAsync('cellventory.db');
 
-  await db.execAsync(`
+      await db.execAsync(`
     CREATE TABLE IF NOT EXISTS items (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       category TEXT,
@@ -29,35 +29,65 @@ export async function getDatabase() {
       notes TEXT,
       imei TEXT
     );
+    CREATE INDEX IF NOT EXISTS idx_items_imei ON items(imei);
 
     CREATE TABLE IF NOT EXISTS customers (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      phone TEXT NOT NULL,
-      purpose TEXT NOT NULL,
       name TEXT NOT NULL,
-      device_model TEXT,
-      imei TEXT,
+      phone TEXT NOT NULL,
+      alt_phone TEXT,
       email TEXT,
       address TEXT,
       notes TEXT,
       created_at TEXT,
-      status TEXT DEFAULT 'In Progress',
-      delivery_date TEXT,
-      estimated_cost REAL DEFAULT 0,
-      advance_paid REAL DEFAULT 0,
-      closed_at TEXT,
-      converted_repair_id INTEGER,
-      alt_phone TEXT
+      updated_at TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_customers_phone ON customers(phone);
+
+    CREATE TABLE IF NOT EXISTS devices (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL,
+      imei TEXT,
+      brand TEXT,
+      model TEXT NOT NULL,
+      device_type TEXT,
+      serial_number TEXT,
+      notes TEXT,
+      created_at TEXT,
+      updated_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_devices_imei ON devices(imei);
+    CREATE INDEX IF NOT EXISTS idx_devices_customer_id ON devices(customer_id);
+
+    CREATE TABLE IF NOT EXISTS enquiries (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL,
+      device_id INTEGER REFERENCES devices(id) ON DELETE SET NULL,
+      customer_name TEXT,
+      customer_phone TEXT,
+      alt_phone TEXT,
+      device_model TEXT,
+      imei TEXT,
+      enquiry_type TEXT DEFAULT 'Enquiry',
+      notes TEXT,
+      status TEXT DEFAULT 'Open',
+      estimated_cost REAL DEFAULT 0,
+      closed_at TEXT,
+      created_at TEXT,
+      updated_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_enquiries_status ON enquiries(status);
+    CREATE INDEX IF NOT EXISTS idx_enquiries_phone ON enquiries(customer_phone);
+    CREATE INDEX IF NOT EXISTS idx_enquiries_created_at ON enquiries(created_at);
 
     CREATE TABLE IF NOT EXISTS repairs (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+      device_id INTEGER REFERENCES devices(id) ON DELETE SET NULL,
+      enquiry_id INTEGER REFERENCES enquiries(id) ON DELETE SET NULL,
       device_model TEXT NOT NULL,
       imei TEXT,
       issue TEXT,
-      purpose TEXT DEFAULT 'Repair',
       status TEXT DEFAULT 'In Progress',
       delivery_date TEXT,
       estimated_cost REAL DEFAULT 0,
@@ -72,6 +102,8 @@ export async function getDatabase() {
       updated_at TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_repairs_customer_id ON repairs(customer_id);
+    CREATE INDEX IF NOT EXISTS idx_repairs_device_id ON repairs(device_id);
+    CREATE INDEX IF NOT EXISTS idx_repairs_enquiry_id ON repairs(enquiry_id);
     CREATE INDEX IF NOT EXISTS idx_repairs_imei ON repairs(imei);
     CREATE INDEX IF NOT EXISTS idx_repairs_status ON repairs(status);
     CREATE INDEX IF NOT EXISTS idx_repairs_delivery_date ON repairs(delivery_date);
@@ -79,6 +111,8 @@ export async function getDatabase() {
     CREATE TABLE IF NOT EXISTS sales (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       item_id INTEGER REFERENCES items(id) ON DELETE SET NULL,
+      customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL,
+      enquiry_id INTEGER REFERENCES enquiries(id) ON DELETE SET NULL,
       item_name TEXT NOT NULL,
       category TEXT,
       quantity INTEGER NOT NULL,
@@ -87,10 +121,12 @@ export async function getDatabase() {
       payment_mode TEXT DEFAULT 'Cash',
       customer_name TEXT,
       customer_phone TEXT,
-      customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL,
+      notes TEXT,
       created_at TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_sales_item_id ON sales(item_id);
+    CREATE INDEX IF NOT EXISTS idx_sales_customer_id ON sales(customer_id);
+    CREATE INDEX IF NOT EXISTS idx_sales_enquiry_id ON sales(enquiry_id);
     CREATE INDEX IF NOT EXISTS idx_sales_created_at ON sales(created_at);
 
     CREATE TABLE IF NOT EXISTS inventory_movements (
@@ -112,99 +148,60 @@ export async function getDatabase() {
       WHERE source_type IS NOT NULL AND source_id IS NOT NULL;
   `);
 
-  // Migrate: link sales to customer records when available
-  try {
-    await db.execAsync(
-      'ALTER TABLE sales ADD COLUMN customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL;'
-    );
-  } catch (e) {
-    // Column already exists or table was created with customer_id
-  }
-  await db.execAsync('CREATE INDEX IF NOT EXISTS idx_sales_customer_id ON sales(customer_id);');
+      // Migrate v1 -> v2 cleanly if legacy 'purpose' column exists on customers
+      let hasLegacyCols = false;
+      try {
+        await db.execAsync('SELECT purpose FROM customers LIMIT 0;');
+        hasLegacyCols = true;
+      } catch (e) {
+        hasLegacyCols = false;
+      }
+      if (hasLegacyCols) {
+        try {
+          await db.withTransactionAsync(async () => {
+            await db.execAsync(`
+              CREATE TABLE IF NOT EXISTS customers_v2 (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                phone TEXT NOT NULL,
+                alt_phone TEXT,
+                email TEXT,
+                address TEXT,
+                notes TEXT,
+                created_at TEXT,
+                updated_at TEXT
+              );
+              INSERT INTO customers_v2 (id, name, phone, alt_phone, email, address, notes, created_at, updated_at)
+              SELECT id, name, phone, alt_phone, email, address, notes, created_at, created_at
+              FROM customers
+              WHERE (purpose IS NULL OR (purpose NOT LIKE '%Inquiry%' AND purpose NOT LIKE '%Enquiry%'));
+              DROP TABLE customers;
+              ALTER TABLE customers_v2 RENAME TO customers;
+              CREATE INDEX IF NOT EXISTS idx_customers_phone ON customers(phone);
+            `);
+          });
+        } catch (e) {
+          // Ignore in mocked/fresh environments
+        }
+      }
 
-  // Migrate: ensure 'imei' column exists for customers
-  try {
-    await db.execAsync('ALTER TABLE customers ADD COLUMN imei TEXT;');
-  } catch (e) {
-    // Column already exists or table was created with imei column
-  }
+      // Ensure v2 columns exist on pre-existing repairs/sales tables if upgrading
+      for (const stmt of [
+        'ALTER TABLE repairs ADD COLUMN device_id INTEGER REFERENCES devices(id) ON DELETE SET NULL;',
+        'ALTER TABLE repairs ADD COLUMN enquiry_id INTEGER REFERENCES enquiries(id) ON DELETE SET NULL;',
+        'ALTER TABLE sales ADD COLUMN enquiry_id INTEGER REFERENCES enquiries(id) ON DELETE SET NULL;',
+        'ALTER TABLE sales ADD COLUMN notes TEXT;',
+      ]) {
+        try {
+          await db.execAsync(stmt);
+        } catch (e) {
+          // Column already exists
+        }
+      }
 
-  // Create customer IMEI index only after column is guaranteed to exist
-  try {
-    await db.execAsync('CREATE INDEX IF NOT EXISTS idx_customers_imei ON customers(imei);');
-  } catch (e) {
-    // Suppress index creation error if not supported
-  }
-
-  // Migrate: ensure 'status' and 'delivery_date' exist on customers
-  try {
-    await db.execAsync("ALTER TABLE customers ADD COLUMN status TEXT DEFAULT 'In Progress';");
-  } catch (e) {}
-
-  try {
-    await db.execAsync('ALTER TABLE customers ADD COLUMN delivery_date TEXT;');
-  } catch (e) {}
-
-  // Migrate: ensure 'estimated_cost' and 'advance_paid' exist on customers
-  try {
-    await db.execAsync('ALTER TABLE customers ADD COLUMN estimated_cost REAL DEFAULT 0;');
-  } catch (e) {}
-
-  try {
-    await db.execAsync('ALTER TABLE customers ADD COLUMN advance_paid REAL DEFAULT 0;');
-  } catch (e) {}
-
-  // Migrate: ensure 'imei' column exists for items
-  try {
-    await db.execAsync('ALTER TABLE items ADD COLUMN imei TEXT;');
-  } catch (e) {
-    // Column already exists or table was created with imei column
-  }
-
-  // Create item IMEI index only after column is guaranteed to exist
-  try {
-    await db.execAsync('CREATE INDEX IF NOT EXISTS idx_items_imei ON items(imei);');
-  } catch (e) {}
-
-  // Cleanup: ensure inquiries never reside in repairs table
-  try {
-    await db.execAsync("DELETE FROM repairs WHERE purpose LIKE '%Inquiry%' OR purpose LIKE '%Enquiry%' OR status = 'Inquiry' OR status = 'Enquiry';");
-  } catch (e) {}
-
-  // Migrate: ensure 'closed_at' and 'converted_repair_id' exist on customers
-  try {
-    await db.execAsync('ALTER TABLE customers ADD COLUMN closed_at TEXT;');
-  } catch (e) {}
-
-  try {
-    await db.execAsync('ALTER TABLE customers ADD COLUMN converted_repair_id INTEGER;');
-  } catch (e) {}
-
-  // Migrate: ensure 'alt_phone' exists on customers
-  try {
-    await db.execAsync('ALTER TABLE customers ADD COLUMN alt_phone TEXT;');
-  } catch (e) {}
-
-  // Migrate: ensure 'alt_phone', 'passcode', 'passcode_disabled', 'sim_returned', 'sd_returned' exist on repairs
-  try {
-    await db.execAsync('ALTER TABLE repairs ADD COLUMN alt_phone TEXT;');
-  } catch (e) {}
-
-  try {
-    await db.execAsync('ALTER TABLE repairs ADD COLUMN passcode TEXT;');
-  } catch (e) {}
-
-  try {
-    await db.execAsync('ALTER TABLE repairs ADD COLUMN passcode_disabled INTEGER DEFAULT 0;');
-  } catch (e) {}
-
-  try {
-    await db.execAsync('ALTER TABLE repairs ADD COLUMN sim_returned INTEGER DEFAULT 1;');
-  } catch (e) {}
-
-  try {
-    await db.execAsync('ALTER TABLE repairs ADD COLUMN sd_returned INTEGER DEFAULT 0;');
-  } catch (e) {}
+      try {
+        await db.execAsync('PRAGMA user_version = 2;');
+      } catch (e) {}
 
   await db.withTransactionAsync(async () => {
     await db.execAsync(
@@ -537,7 +534,9 @@ export async function recordSale({
   customer_name = '',
   customer_phone = '',
   customer_id = null,
+  enquiry_id = null,
   convert_inquiry_id = null,
+  notes = '',
 }) {
   const parsedQty = parseInt(quantity, 10);
   if (isNaN(parsedQty) || parsedQty <= 0) {
@@ -550,26 +549,43 @@ export async function recordSale({
 
   const db = await getDatabase();
   const created_at = new Date().toISOString();
+  const resolvedEnquiryId = enquiry_id ?? convert_inquiry_id ?? null;
   let saleId;
   let sourceEnquiry = null;
-  const saleCustomerId = convert_inquiry_id || customer_id || null;
-
-  if (
-    convert_inquiry_id &&
-    customer_id &&
-    String(convert_inquiry_id) !== String(customer_id)
-  ) {
-    throw new Error('Sale customer must match the enquiry being converted');
-  }
+  let resolvedCustomerId = customer_id || null;
+  let cleanPhone = String(customer_phone || '').trim();
+  let cleanName = String(customer_name || '').trim();
 
   await db.withTransactionAsync(async () => {
-    if (convert_inquiry_id) {
+    if (resolvedEnquiryId) {
       sourceEnquiry = await db.getFirstAsync(
-        'SELECT * FROM customers WHERE id = ?',
-        [convert_inquiry_id]
+        'SELECT * FROM enquiries WHERE id = ?',
+        [resolvedEnquiryId]
       );
       if (!sourceEnquiry || !isUnconvertedEnquiry(sourceEnquiry)) {
         throw new Error('Enquiry is no longer available for conversion');
+      }
+      if (!resolvedCustomerId && sourceEnquiry.customer_id) {
+        resolvedCustomerId = sourceEnquiry.customer_id;
+      }
+    }
+
+    // Link or create customer if phone is provided and no customer_id yet
+    cleanPhone = String(customer_phone || sourceEnquiry?.customer_phone || '').trim();
+    cleanName = String(customer_name || sourceEnquiry?.customer_name || '').trim();
+    if (!resolvedCustomerId && cleanPhone) {
+      const existingCust = await db.getFirstAsync(
+        'SELECT * FROM customers WHERE phone = ? ORDER BY id ASC LIMIT 1',
+        [cleanPhone]
+      );
+      if (existingCust) {
+        resolvedCustomerId = existingCust.id;
+      } else if (cleanName) {
+        const custRes = await db.runAsync(
+          'INSERT INTO customers (name, phone, created_at, updated_at) VALUES (?, ?, ?, ?)',
+          [cleanName, cleanPhone, created_at, created_at]
+        );
+        resolvedCustomerId = custRes.lastInsertRowId;
       }
     }
 
@@ -587,20 +603,22 @@ export async function recordSale({
 
     const result = await db.runAsync(
       `INSERT INTO sales (
-        item_id, item_name, category, quantity, cost_price, sold_price,
-        payment_mode, customer_name, customer_phone, customer_id, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        item_id, customer_id, enquiry_id, item_name, category, quantity, cost_price, sold_price,
+        payment_mode, customer_name, customer_phone, notes, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         item_id || null,
+        resolvedCustomerId,
+        resolvedEnquiryId,
         item_name,
         category,
         parsedQty,
         parseFloat(cost_price) || 0,
         parsedSoldPrice,
         payment_mode,
-        customer_name ? customer_name.trim() : '',
-        customer_phone ? customer_phone.trim() : '',
-        saleCustomerId,
+        cleanName,
+        cleanPhone,
+        (notes || '').trim(),
         created_at,
       ]
     );
@@ -626,16 +644,17 @@ export async function recordSale({
       });
     }
 
-    if (convert_inquiry_id) {
-      const convertedName =
-        String(customer_name || '').trim() || sourceEnquiry.name || 'Walk-in Customer';
-      const convertedPhone =
-        String(customer_phone || '').trim() || sourceEnquiry.phone || '';
+    if (resolvedEnquiryId) {
       const conversion = await db.runAsync(
-        `UPDATE customers
-         SET name = ?, phone = ?, purpose = 'Purchase', status = 'Converted', closed_at = ?
+        `UPDATE enquiries
+         SET customer_id = COALESCE(customer_id, ?),
+             customer_name = COALESCE(NULLIF(?, ''), customer_name),
+             customer_phone = COALESCE(NULLIF(?, ''), customer_phone),
+             status = 'Converted',
+             closed_at = ?,
+             updated_at = ?
          WHERE id = ?`,
-        [convertedName, convertedPhone, created_at, convert_inquiry_id]
+        [resolvedCustomerId, cleanName, cleanPhone, created_at, created_at, resolvedEnquiryId]
       );
       if (!conversion.changes) {
         throw new Error('Failed to convert enquiry after recording purchase');
@@ -649,15 +668,17 @@ export async function recordSale({
     sale: {
       id: saleId,
       item_id,
+      customer_id: resolvedCustomerId,
+      enquiry_id: resolvedEnquiryId,
       item_name,
       category,
       quantity: parsedQty,
       cost_price: parseFloat(cost_price) || 0,
       sold_price: parsedSoldPrice,
       payment_mode,
-      customer_name,
-      customer_phone,
-      customer_id: saleCustomerId,
+      customer_name: cleanName || customer_name,
+      customer_phone: cleanPhone || customer_phone,
+      notes: (notes || '').trim(),
       created_at,
     },
     updatedItem,
@@ -783,56 +804,564 @@ export async function getAllSales(limit = 50) {
   );
 }
 
+
+export async function getSalesByCustomerId(customerId) {
+  if (!customerId) return [];
+  const db = await getDatabase();
+  return await db.getAllAsync(
+    'SELECT * FROM sales WHERE customer_id = ? ORDER BY id DESC',
+    [customerId]
+  );
+}
+
 // -------------------------------------------------------------
-// Customer Management Functions (Streamlined: Name & Phone)
+// Customer Directory Functions (Pure Customer Profiles)
 // -------------------------------------------------------------
 
-export async function findOrCreateCustomer({ name, phone, purpose = 'Repair / Service' }) {
+export async function findOrCreateCustomer({
+  name,
+  phone,
+  alt_phone = '',
+  email = '',
+  address = '',
+  notes = '',
+}) {
   const cleanPhone = (phone || '').trim();
   const cleanName = (name || '').trim();
-  const isAnInquiry =
-    (purpose || '').toLowerCase().includes('inquiry') ||
-    (purpose || '').toLowerCase().includes('enquiry');
 
-  if (!cleanPhone && !isAnInquiry) {
+  if (!cleanPhone) {
     throw new Error('Mobile number is required');
   }
 
   const db = await getDatabase();
+  const existing = await db.getFirstAsync(
+    'SELECT * FROM customers WHERE phone = ? ORDER BY id ASC LIMIT 1',
+    [cleanPhone]
+  );
 
-  if (cleanPhone) {
+  if (existing) {
+    if (cleanName && cleanName !== existing.name && cleanName !== 'Walk-in Customer') {
+      const updated_at = new Date().toISOString();
+      await db.runAsync('UPDATE customers SET name = ?, updated_at = ? WHERE id = ?', [
+        cleanName,
+        updated_at,
+        existing.id,
+      ]);
+      return { ...existing, name: cleanName, updated_at };
+    }
+    return existing;
+  }
+
+  if (!cleanName) {
+    throw new Error('Customer name is required');
+  }
+
+  const now = new Date().toISOString();
+  const result = await db.runAsync(
+    'INSERT INTO customers (name, phone, alt_phone, email, address, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    [
+      cleanName,
+      cleanPhone,
+      (alt_phone || '').trim(),
+      (email || '').trim(),
+      (address || '').trim(),
+      (notes || '').trim(),
+      now,
+      now,
+    ]
+  );
+
+  return {
+    id: result.lastInsertRowId,
+    name: cleanName,
+    phone: cleanPhone,
+    alt_phone: (alt_phone || '').trim(),
+    email: (email || '').trim(),
+    address: (address || '').trim(),
+    notes: (notes || '').trim(),
+    created_at: now,
+    updated_at: now,
+  };
+}
+
+export async function addCustomer(form) {
+  const {
+    name = '',
+    phone = '',
+    alt_phone = '',
+    email = '',
+    address = '',
+    notes = '',
+  } = form;
+
+  const cleanPhone = (phone || '').trim();
+  const cleanName = (name || '').trim();
+
+  if (!cleanPhone) {
+    throw new Error('Mobile number is required');
+  }
+  if (!cleanName) {
+    throw new Error('Customer name is required');
+  }
+
+  const now = new Date().toISOString();
+  const db = await getDatabase();
+  const result = await db.runAsync(
+    `INSERT INTO customers (
+      name, phone, alt_phone, email, address, notes, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      cleanName,
+      cleanPhone,
+      (alt_phone || '').trim(),
+      (email || '').trim(),
+      (address || '').trim(),
+      (notes || '').trim(),
+      now,
+      now,
+    ]
+  );
+
+  return {
+    id: result.lastInsertRowId,
+    name: cleanName,
+    phone: cleanPhone,
+    alt_phone: (alt_phone || '').trim(),
+    email: (email || '').trim(),
+    address: (address || '').trim(),
+    notes: (notes || '').trim(),
+    created_at: now,
+    updated_at: now,
+  };
+}
+
+export async function getAllCustomers() {
+  const db = await getDatabase();
+  return await db.getAllAsync('SELECT * FROM customers ORDER BY id DESC');
+}
+
+export async function getCustomerById(id) {
+  if (!id) return null;
+  const db = await getDatabase();
+  return await db.getFirstAsync('SELECT * FROM customers WHERE id = ?', [id]);
+}
+
+export async function getCustomerByPhone(phone) {
+  if (!phone || !phone.trim()) return null;
+  const db = await getDatabase();
+  return await db.getFirstAsync(
+    'SELECT * FROM customers WHERE phone = ? ORDER BY id DESC LIMIT 1',
+    [phone.trim()]
+  );
+}
+
+export async function getCustomerHistoryByPhone(phone) {
+  if (!phone || !phone.trim()) return [];
+  const db = await getDatabase();
+  return await db.getAllAsync(
+    'SELECT * FROM customers WHERE phone = ? ORDER BY id DESC',
+    [phone.trim()]
+  );
+}
+
+export async function updateCustomer(id, form) {
+  if (!id) throw new Error('Customer ID is required');
+
+  const {
+    name = '',
+    phone = '',
+    alt_phone = '',
+    email = '',
+    address = '',
+    notes = '',
+  } = form;
+
+  const cleanPhone = (phone || '').trim();
+  const cleanName = (name || '').trim();
+
+  if (!cleanPhone) {
+    throw new Error('Mobile number is required');
+  }
+  if (!cleanName) {
+    throw new Error('Customer name is required');
+  }
+
+  const updated_at = new Date().toISOString();
+  const db = await getDatabase();
+  await db.runAsync(
+    `UPDATE customers SET
+      name = ?,
+      phone = ?,
+      alt_phone = ?,
+      email = ?,
+      address = ?,
+      notes = ?,
+      updated_at = ?
+    WHERE id = ?`,
+    [
+      cleanName,
+      cleanPhone,
+      (alt_phone || '').trim(),
+      (email || '').trim(),
+      (address || '').trim(),
+      (notes || '').trim(),
+      updated_at,
+      id,
+    ]
+  );
+
+  return await getCustomerById(id);
+}
+
+export async function deleteCustomer(id) {
+  if (!id) throw new Error('Customer ID is required');
+  const db = await getDatabase();
+  await db.runAsync('DELETE FROM customers WHERE id = ?', [id]);
+  return true;
+}
+
+export async function searchCustomers(text) {
+  if (!text || !text.trim()) return await getAllCustomers();
+  const db = await getDatabase();
+  const keyword = `%${text.trim()}%`;
+  return await db.getAllAsync(
+    `SELECT * FROM customers
+     WHERE name LIKE ? OR phone LIKE ? OR alt_phone LIKE ? OR email LIKE ?
+     ORDER BY id DESC`,
+    [keyword, keyword, keyword, keyword]
+  );
+}
+
+export async function getCustomerStats() {
+  const db = await getDatabase();
+  const total = await db.getAllAsync('SELECT COUNT(*) as count FROM customers');
+  const repairs = await db.getAllAsync('SELECT COUNT(*) as count FROM repairs');
+  const purchases = await db.getAllAsync('SELECT COUNT(*) as count FROM sales');
+
+  return {
+    total: total[0]?.count || 0,
+    repairs: repairs[0]?.count || 0,
+    purchases: purchases[0]?.count || 0,
+  };
+}
+
+export async function searchCustomersByPhonePrefix(digits, limit = 5) {
+  if (!digits || !digits.trim()) return [];
+  const db = await getDatabase();
+  const keyword = `%${digits.trim()}%`;
+  return await db.getAllAsync(
+    'SELECT * FROM customers WHERE phone LIKE ? ORDER BY id DESC LIMIT ?',
+    [keyword, limit]
+  );
+}
+
+// -------------------------------------------------------------
+// Device Registry Functions (Customer / Repair / Enquiry Devices)
+// -------------------------------------------------------------
+
+export async function findOrCreateDevice({
+  customer_id = null,
+  imei = '',
+  brand = '',
+  model = '',
+  device_type = '',
+  serial_number = '',
+  notes = '',
+}) {
+  const cleanImei = (imei || '').trim();
+  const cleanModel = (model || '').trim();
+
+  if (!cleanImei && !cleanModel) {
+    return null;
+  }
+
+  const db = await getDatabase();
+  const now = new Date().toISOString();
+
+  if (cleanImei) {
     const existing = await db.getFirstAsync(
-      'SELECT * FROM customers WHERE phone = ? ORDER BY id ASC LIMIT 1',
-      [cleanPhone]
+      'SELECT * FROM devices WHERE imei = ? ORDER BY id DESC LIMIT 1',
+      [cleanImei]
     );
-
     if (existing) {
-      if (cleanName && cleanName !== existing.name && cleanName !== 'Walk-in Customer') {
-        await db.runAsync('UPDATE customers SET name = ? WHERE id = ?', [cleanName, existing.id]);
-        return { ...existing, name: cleanName };
+      const nextCustomerId = customer_id || existing.customer_id || null;
+      const nextModel = cleanModel || existing.model;
+      if (nextCustomerId !== existing.customer_id || nextModel !== existing.model) {
+        await db.runAsync(
+          'UPDATE devices SET customer_id = ?, model = ?, updated_at = ? WHERE id = ?',
+          [nextCustomerId, nextModel, now, existing.id]
+        );
+        return { ...existing, customer_id: nextCustomerId, model: nextModel, updated_at: now };
       }
       return existing;
     }
   }
 
-  const finalName = cleanName || (isAnInquiry ? 'Walk-in Customer' : '');
-  if (!finalName) {
-    throw new Error('Customer name is required');
+  if (customer_id && cleanModel) {
+    const existingByModel = await db.getFirstAsync(
+      'SELECT * FROM devices WHERE customer_id = ? AND model = ? ORDER BY id DESC LIMIT 1',
+      [customer_id, cleanModel]
+    );
+    if (existingByModel) {
+      return existingByModel;
+    }
   }
 
-  const created_at = new Date().toISOString();
+  const finalModel = cleanModel || 'Device';
   const result = await db.runAsync(
-    'INSERT INTO customers (name, phone, created_at, purpose) VALUES (?, ?, ?, ?)',
-    [finalName, cleanPhone, created_at, purpose]
+    `INSERT INTO devices (
+      customer_id, imei, brand, model, device_type, serial_number, notes, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      customer_id || null,
+      cleanImei,
+      (brand || '').trim(),
+      finalModel,
+      (device_type || '').trim(),
+      (serial_number || '').trim(),
+      (notes || '').trim(),
+      now,
+      now,
+    ]
   );
 
   return {
     id: result.lastInsertRowId,
-    name: finalName,
-    phone: cleanPhone,
-    created_at,
-    purpose,
+    customer_id: customer_id || null,
+    imei: cleanImei,
+    brand: (brand || '').trim(),
+    model: finalModel,
+    device_type: (device_type || '').trim(),
+    serial_number: (serial_number || '').trim(),
+    notes: (notes || '').trim(),
+    created_at: now,
+    updated_at: now,
   };
+}
+
+export async function getDeviceById(id) {
+  if (!id) return null;
+  const db = await getDatabase();
+  return await db.getFirstAsync('SELECT * FROM devices WHERE id = ?', [id]);
+}
+
+export async function getDeviceByIMEI(imei) {
+  if (!imei || !imei.trim()) return null;
+  const db = await getDatabase();
+  return await db.getFirstAsync(
+    `SELECT d.*, c.name as customer_name, c.phone as customer_phone
+     FROM devices d
+     LEFT JOIN customers c ON d.customer_id = c.id
+     WHERE d.imei = ?
+     ORDER BY d.id DESC LIMIT 1`,
+    [imei.trim()]
+  );
+}
+
+export async function getDevicesByCustomerId(customerId) {
+  if (!customerId) return [];
+  const db = await getDatabase();
+  return await db.getAllAsync(
+    'SELECT * FROM devices WHERE customer_id = ? ORDER BY id DESC',
+    [customerId]
+  );
+}
+
+export async function searchDevicesByIMEIPrefix(digits, limit = 5) {
+  if (!digits || !digits.trim()) return [];
+  const db = await getDatabase();
+  const keyword = `%${digits.trim()}%`;
+  return await db.getAllAsync(
+    `SELECT d.*, c.name as customer_name, c.phone as customer_phone
+     FROM devices d
+     LEFT JOIN customers c ON d.customer_id = c.id
+     WHERE d.imei LIKE ?
+     ORDER BY d.id DESC LIMIT ?`,
+    [keyword, limit]
+  );
+}
+
+// -------------------------------------------------------------
+// Enquiries Management Functions (Dedicated Enquiries Table)
+// -------------------------------------------------------------
+
+export async function addEnquiry(form) {
+  const {
+    customer_id = null,
+    device_id = null,
+    customer_name = '',
+    customer_phone = '',
+    name = '',
+    phone = '',
+    alt_phone = '',
+    device_model = '',
+    imei = '',
+    enquiry_type = 'Enquiry',
+    purpose = '',
+    notes = '',
+    status = 'Open',
+    estimated_cost = 0,
+  } = form;
+
+  const cleanPhone = String(customer_phone || phone || '').trim();
+  const cleanName = String(customer_name || name || '').trim() || 'Walk-in Customer';
+  const cleanModel = String(device_model || '').trim();
+  const cleanImei = String(imei || '').trim();
+  const cleanType = String(enquiry_type || purpose || 'Enquiry').trim();
+  const cleanStatus = String(status || 'Open').trim();
+
+  const cleanCostStr = String(
+    estimated_cost !== undefined && estimated_cost !== null ? estimated_cost : ''
+  ).replace(/[^0-9.]/g, '');
+  const parsedCost = cleanCostStr && !isNaN(cleanCostStr) ? parseFloat(cleanCostStr) : 0;
+
+  let resolvedDeviceId = device_id || null;
+  if (!resolvedDeviceId && (cleanModel || cleanImei)) {
+    const dev = await findOrCreateDevice({
+      customer_id: customer_id || null,
+      imei: cleanImei,
+      model: cleanModel,
+    });
+    if (dev) resolvedDeviceId = dev.id;
+  }
+
+  const now = new Date().toISOString();
+  const db = await getDatabase();
+  const result = await db.runAsync(
+    `INSERT INTO enquiries (
+      customer_id, device_id, customer_name, customer_phone, alt_phone,
+      device_model, imei, enquiry_type, notes, status, estimated_cost,
+      created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      customer_id || null,
+      resolvedDeviceId,
+      cleanName,
+      cleanPhone,
+      (alt_phone || '').trim(),
+      cleanModel,
+      cleanImei,
+      cleanType,
+      (notes || '').trim(),
+      cleanStatus,
+      parsedCost,
+      now,
+      now,
+    ]
+  );
+
+  return {
+    id: result.lastInsertRowId,
+    customer_id: customer_id || null,
+    device_id: resolvedDeviceId,
+    customer_name: cleanName,
+    customer_phone: cleanPhone,
+    alt_phone: (alt_phone || '').trim(),
+    device_model: cleanModel,
+    imei: cleanImei,
+    enquiry_type: cleanType,
+    notes: (notes || '').trim(),
+    status: cleanStatus,
+    estimated_cost: parsedCost,
+    closed_at: null,
+    created_at: now,
+    updated_at: now,
+  };
+}
+
+export async function getAllEnquiries() {
+  const db = await getDatabase();
+  return await db.getAllAsync('SELECT * FROM enquiries ORDER BY id DESC');
+}
+
+export async function getOpenEnquiries() {
+  const db = await getDatabase();
+  return await db.getAllAsync(
+    `SELECT * FROM enquiries
+     WHERE status NOT IN ('Converted', 'converted', 'Closed', 'closed')
+       AND (closed_at IS NULL OR closed_at = '')
+     ORDER BY id DESC`
+  );
+}
+
+export async function getEnquiryById(id) {
+  if (!id) return null;
+  const db = await getDatabase();
+  return await db.getFirstAsync('SELECT * FROM enquiries WHERE id = ?', [id]);
+}
+
+export async function updateEnquiry(id, form) {
+  if (!id) throw new Error('Enquiry ID is required');
+  const {
+    customer_name = '',
+    customer_phone = '',
+    name = '',
+    phone = '',
+    alt_phone = '',
+    device_model = '',
+    imei = '',
+    enquiry_type = 'Enquiry',
+    notes = '',
+    status = 'Open',
+    estimated_cost = 0,
+  } = form;
+
+  const cleanPhone = String(customer_phone || phone || '').trim();
+  const cleanName = String(customer_name || name || '').trim() || 'Walk-in Customer';
+  const cleanCostStr = String(
+    estimated_cost !== undefined && estimated_cost !== null ? estimated_cost : ''
+  ).replace(/[^0-9.]/g, '');
+  const parsedCost = cleanCostStr && !isNaN(cleanCostStr) ? parseFloat(cleanCostStr) : 0;
+  const updated_at = new Date().toISOString();
+
+  const db = await getDatabase();
+  await db.runAsync(
+    `UPDATE enquiries SET
+      customer_name = ?,
+      customer_phone = ?,
+      alt_phone = ?,
+      device_model = ?,
+      imei = ?,
+      enquiry_type = ?,
+      notes = ?,
+      status = ?,
+      estimated_cost = ?,
+      updated_at = ?
+    WHERE id = ?`,
+    [
+      cleanName,
+      cleanPhone,
+      (alt_phone || '').trim(),
+      (device_model || '').trim(),
+      (imei || '').trim(),
+      (enquiry_type || 'Enquiry').trim(),
+      (notes || '').trim(),
+      (status || 'Open').trim(),
+      parsedCost,
+      updated_at,
+      id,
+    ]
+  );
+
+  return await getEnquiryById(id);
+}
+
+export async function closeEnquiry(id) {
+  if (!id) throw new Error('Enquiry ID is required');
+  const db = await getDatabase();
+  const now = new Date().toISOString();
+  await db.runAsync(
+    `UPDATE enquiries SET status = 'Closed', closed_at = COALESCE(closed_at, ?), updated_at = ? WHERE id = ?`,
+    [now, now, id]
+  );
+  return await getEnquiryById(id);
+}
+
+export async function deleteEnquiry(id) {
+  if (!id) throw new Error('Enquiry ID is required');
+  const db = await getDatabase();
+  await db.runAsync('DELETE FROM enquiries WHERE id = ?', [id]);
+  return true;
 }
 
 // -------------------------------------------------------------
@@ -847,10 +1376,11 @@ export function formatTokenNumber(id) {
 export async function addRepair(form) {
   const {
     customer_id,
+    device_id = null,
+    enquiry_id = null,
     device_model,
     imei = '',
     issue = '',
-    purpose = 'Repair / Service',
     status = 'In Progress',
     delivery_date = '',
     estimated_cost = 0,
@@ -870,6 +1400,18 @@ export async function addRepair(form) {
     throw new Error('Device model is required');
   }
 
+  const cleanModel = device_model.trim();
+  const cleanImei = (imei || '').trim();
+  let resolvedDeviceId = device_id || null;
+  if (!resolvedDeviceId) {
+    const dev = await findOrCreateDevice({
+      customer_id,
+      imei: cleanImei,
+      model: cleanModel,
+    });
+    if (dev) resolvedDeviceId = dev.id;
+  }
+
   const parsedCost =
     estimated_cost !== undefined && estimated_cost !== '' && !isNaN(estimated_cost)
       ? parseFloat(estimated_cost)
@@ -883,15 +1425,16 @@ export async function addRepair(form) {
   const db = await getDatabase();
   const result = await db.runAsync(
     `INSERT INTO repairs (
-      customer_id, device_model, imei, issue, purpose, status, delivery_date,
+      customer_id, device_id, enquiry_id, device_model, imei, issue, status, delivery_date,
       estimated_cost, advance_paid, notes, passcode, passcode_disabled, sim_returned, sd_returned, alt_phone, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       customer_id,
-      device_model.trim(),
-      (imei || '').trim(),
+      resolvedDeviceId,
+      enquiry_id || null,
+      cleanModel,
+      cleanImei,
       (issue || notes || '').trim(),
-      (purpose || 'Repair / Service').trim(),
       (status || 'In Progress').trim(),
       (delivery_date || '').trim(),
       parsedCost,
@@ -910,10 +1453,11 @@ export async function addRepair(form) {
   return {
     id: result.lastInsertRowId,
     customer_id,
-    device_model: device_model.trim(),
-    imei: (imei || '').trim(),
+    device_id: resolvedDeviceId,
+    enquiry_id: enquiry_id || null,
+    device_model: cleanModel,
+    imei: cleanImei,
     issue: (issue || notes || '').trim(),
-    purpose: (purpose || 'Repair / Service').trim(),
     status: (status || 'In Progress').trim(),
     delivery_date: (delivery_date || '').trim(),
     estimated_cost: parsedCost,
@@ -957,7 +1501,6 @@ export async function updateRepair(id, form) {
     device_model,
     imei = '',
     issue = '',
-    purpose = 'Repair / Service',
     status = 'In Progress',
     delivery_date = '',
     estimated_cost = 0,
@@ -983,7 +1526,7 @@ export async function updateRepair(id, form) {
   const db = await getDatabase();
   await db.runAsync(
     `UPDATE repairs SET
-      device_model = ?, imei = ?, issue = ?, purpose = ?, status = ?,
+      device_model = ?, imei = ?, issue = ?, status = ?,
       delivery_date = ?, estimated_cost = ?, advance_paid = ?, notes = ?,
       passcode = ?, passcode_disabled = ?, sim_returned = ?, sd_returned = ?, alt_phone = ?, updated_at = ?
      WHERE id = ?`,
@@ -991,7 +1534,6 @@ export async function updateRepair(id, form) {
       (device_model || '').trim(),
       (imei || '').trim(),
       (issue || notes || '').trim(),
-      (purpose || 'Repair / Service').trim(),
       (status || 'In Progress').trim(),
       (delivery_date || '').trim(),
       parsedCost,
@@ -1035,8 +1577,6 @@ export async function getAllRepairs() {
     `SELECT r.*, c.name as customer_name, c.phone as customer_phone
      FROM repairs r
      JOIN customers c ON r.customer_id = c.id
-     WHERE (r.purpose IS NULL OR (r.purpose NOT LIKE '%Inquiry%' AND r.purpose NOT LIKE '%Enquiry%'))
-       AND (r.status IS NULL OR (r.status != 'Inquiry' AND r.status != 'Enquiry'))
      ORDER BY r.id DESC`
   );
 }
@@ -1046,26 +1586,23 @@ export async function getCustomerWithRepairs(customerId) {
   const customer = await getCustomerById(customerId);
   if (!customer) return null;
 
-  const repairs = await getRepairsByCustomerId(customerId);
+  const [repairs, devices, sales] = await Promise.all([
+    getRepairsByCustomerId(customerId),
+    getDevicesByCustomerId(customerId),
+    getSalesByCustomerId(customerId),
+  ]);
+
   let totalEstimated = 0;
   let totalAdvance = 0;
   let activeRepairsCount = 0;
 
   for (const r of repairs) {
-    const isRInquiry =
-      r.status === 'Inquiry' ||
-      r.status === 'Enquiry' ||
-      (r.purpose &&
-        (r.purpose.toLowerCase().includes('inquiry') ||
-          r.purpose.toLowerCase().includes('enquiry')));
-    if (!isRInquiry) {
-      const est = parseFloat(r.estimated_cost) || 0;
-      const adv = parseFloat(r.advance_paid) || 0;
-      totalEstimated += est;
-      totalAdvance += adv;
-      if (r.status !== 'Delivered') {
-        activeRepairsCount++;
-      }
+    const est = parseFloat(r.estimated_cost) || 0;
+    const adv = parseFloat(r.advance_paid) || 0;
+    totalEstimated += est;
+    totalAdvance += adv;
+    if (r.status !== 'Delivered') {
+      activeRepairsCount++;
     }
   }
 
@@ -1074,350 +1611,20 @@ export async function getCustomerWithRepairs(customerId) {
   return {
     ...customer,
     repairs,
+    devices,
+    sales,
     stats: {
       totalEstimated,
       totalAdvance,
       totalBalanceDue,
       activeRepairsCount,
-      totalDevicesCount: repairs.length,
+      totalDevicesCount: devices.length || repairs.length,
     },
   };
 }
 
-export async function addCustomer(form) {
-  const {
-    phone = '',
-    purpose = 'Repair / Service',
-    name = '',
-    device_model = '',
-    imei = '',
-    email = '',
-    address = '',
-    notes = '',
-    status = '',
-    delivery_date = '',
-    estimated_cost = 0,
-    advance_paid = 0,
-    alt_phone = '',
-    passcode = '',
-    passcode_disabled = 0,
-    sim_returned = 1,
-    sd_returned = 0,
-  } = form;
-
-  const isAnInquiry =
-    (purpose || '').toLowerCase().includes('inquiry') ||
-    (purpose || '').toLowerCase().includes('enquiry') ||
-    (status || '').toLowerCase().includes('inquiry') ||
-    (status || '').toLowerCase().includes('enquiry');
-
-  const cleanPhone = (phone || '').trim();
-  const cleanAltPhone = (alt_phone || '').trim();
-  const cleanImei = (imei || '').trim();
-
-  if (!isAnInquiry) {
-    if (!cleanPhone && !cleanImei) {
-      throw new Error('Mobile number is required');
-    }
-    if (!name || !name.trim()) {
-      throw new Error('Customer name is required');
-    }
-  }
-  if (!purpose || !purpose.trim()) {
-    throw new Error('Purpose of visit is required');
-  }
-
-  const cleanName = (name || '').trim() || (isAnInquiry ? 'Walk-in Customer' : '');
-  const created_at = new Date().toISOString();
-  const defaultStatus = status
-    ? status.trim()
-    : isAnInquiry
-    ? 'Inquiry'
-    : 'In Progress';
-  const defaultDelivery = delivery_date ? delivery_date.trim() : '';
-  const cleanCostStr = String(estimated_cost !== undefined && estimated_cost !== null ? estimated_cost : '').replace(/[^0-9.]/g, '');
-  const parsedCost = cleanCostStr && !isNaN(cleanCostStr) ? parseFloat(cleanCostStr) : 0;
-  const cleanAdvStr = String(advance_paid !== undefined && advance_paid !== null ? advance_paid : '').replace(/[^0-9.]/g, '');
-  const parsedAdvance = cleanAdvStr && !isNaN(cleanAdvStr) ? parseFloat(cleanAdvStr) : 0;
-
-  const db = await getDatabase();
-
-  const result = await db.runAsync(
-    `INSERT INTO customers (
-      phone, purpose, name, device_model, imei, email, address, notes, created_at, status, delivery_date, estimated_cost, advance_paid, alt_phone
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      cleanPhone,
-      purpose.trim(),
-      cleanName,
-      (device_model || '').trim(),
-      (imei || '').trim(),
-      (email || '').trim(),
-      (address || '').trim(),
-      (notes || '').trim(),
-      created_at,
-      defaultStatus,
-      defaultDelivery,
-      parsedCost,
-      parsedAdvance,
-      cleanAltPhone,
-    ]
-  );
-
-  const customerId = result.lastInsertRowId;
-
-  // Also create a repair ticket only if NOT an inquiry and device/repair details are provided
-  let repairId = null;
-  if (!isAnInquiry && (device_model || imei || (purpose && purpose.toLowerCase().includes('repair')) || parsedCost > 0 || parsedAdvance > 0)) {
-    try {
-      const rep = await addRepair({
-        customer_id: customerId,
-        device_model: device_model || 'Device',
-        imei: imei || '',
-        issue: notes || '',
-        purpose: purpose.trim(),
-        status: defaultStatus,
-        delivery_date: defaultDelivery,
-        estimated_cost: parsedCost,
-        advance_paid: parsedAdvance,
-        notes: notes || '',
-        passcode,
-        passcode_disabled,
-        sim_returned,
-        sd_returned,
-        alt_phone: cleanAltPhone,
-      });
-      repairId = rep.id;
-    } catch (e) {
-      // Fallback
-    }
-  }
-
-  return {
-    id: customerId,
-    ...form,
-    repair_id: repairId,
-    phone: cleanPhone,
-    alt_phone: cleanAltPhone,
-    name: cleanName,
-    created_at,
-    status: defaultStatus,
-    delivery_date: defaultDelivery,
-    estimated_cost: parsedCost,
-    advance_paid: parsedAdvance,
-  };
-}
-
-export async function getAllCustomers() {
-  const db = await getDatabase();
-  return await db.getAllAsync('SELECT * FROM customers ORDER BY id DESC');
-}
-
-export async function getCustomerById(id) {
-  if (!id) return null;
-  const db = await getDatabase();
-  return await db.getFirstAsync('SELECT * FROM customers WHERE id = ?', [id]);
-}
-
-export async function getCustomerByPhone(phone) {
-  if (!phone || !phone.trim()) return null;
-  const db = await getDatabase();
-  return await db.getFirstAsync('SELECT * FROM customers WHERE phone = ? ORDER BY id DESC LIMIT 1', [
-    phone.trim(),
-  ]);
-}
-
-export async function getCustomerHistoryByPhone(phone) {
-  if (!phone || !phone.trim()) return [];
-  const db = await getDatabase();
-  return await db.getAllAsync(
-    'SELECT * FROM customers WHERE phone = ? ORDER BY id DESC',
-    [phone.trim()]
-  );
-}
-
-export async function updateCustomer(id, form) {
-  if (!id) throw new Error('Customer ID is required');
-
-  const {
-    phone,
-    purpose,
-    name,
-    device_model = '',
-    imei = '',
-    email = '',
-    address = '',
-    notes = '',
-    status = '',
-    delivery_date = '',
-    estimated_cost = 0,
-    advance_paid = 0,
-    alt_phone = '',
-  } = form;
-
-  const isAnInquiry =
-    (purpose || '').toLowerCase().includes('inquiry') ||
-    (purpose || '').toLowerCase().includes('enquiry') ||
-    (status || '').toLowerCase().includes('inquiry') ||
-    (status || '').toLowerCase().includes('enquiry');
-
-  const cleanPhone = (phone || '').trim();
-  const cleanImei = (imei || '').trim();
-
-  if (!isAnInquiry) {
-    if (!cleanPhone && !cleanImei) {
-      throw new Error('Mobile number is required');
-    }
-    if (!name || !name.trim()) {
-      throw new Error('Customer name is required');
-    }
-  }
-  if (!purpose || !purpose.trim()) {
-    throw new Error('Purpose of visit is required');
-  }
-
-  const parsedCost =
-    estimated_cost !== undefined && estimated_cost !== '' && !isNaN(estimated_cost)
-      ? parseFloat(estimated_cost)
-      : 0;
-  const parsedAdvance =
-    advance_paid !== undefined && advance_paid !== '' && !isNaN(advance_paid)
-      ? parseFloat(advance_paid)
-      : 0;
-  const rawStatusLower = String(status || '').trim().toLowerCase();
-  const normalizedStatus = !isAnInquiry && (rawStatusLower === 'inquiry' || rawStatusLower === 'enquiry')
-    ? (purpose || '').toLowerCase().includes('purchase')
-      ? 'Converted'
-      : 'In Progress'
-    : (status || 'In Progress').trim();
-
-  const db = await getDatabase();
-  await db.runAsync(
-    `UPDATE customers SET
-      phone = ?,
-      purpose = ?,
-      name = ?,
-      device_model = ?,
-      imei = ?,
-      email = ?,
-      address = ?,
-      notes = ?,
-      status = ?,
-      delivery_date = ?,
-      estimated_cost = ?,
-      advance_paid = ?,
-      alt_phone = ?
-    WHERE id = ?`,
-    [
-      cleanPhone,
-      purpose.trim(),
-      name.trim(),
-      (device_model || '').trim(),
-      (imei || '').trim(),
-      (email || '').trim(),
-      (address || '').trim(),
-      (notes || '').trim(),
-      normalizedStatus,
-      (delivery_date || '').trim(),
-      parsedCost,
-      parsedAdvance,
-      (alt_phone || '').trim(),
-      id,
-    ]
-  );
-
-  return await getCustomerById(id);
-}
-
-export async function deleteCustomer(id) {
-  if (!id) throw new Error('Customer ID is required');
-  const db = await getDatabase();
-  await db.runAsync('DELETE FROM customers WHERE id = ?', [id]);
-  return true;
-}
-
-export async function searchCustomers(text) {
-  if (!text || !text.trim()) return await getAllCustomers();
-  const db = await getDatabase();
-  const keyword = `%${text.trim()}%`;
-  return await db.getAllAsync(
-    `SELECT * FROM customers 
-     WHERE name LIKE ? OR phone LIKE ? OR device_model LIKE ? OR purpose LIKE ? OR imei LIKE ? 
-     ORDER BY id DESC`,
-    [keyword, keyword, keyword, keyword, keyword]
-  );
-}
-
-export async function getCustomerStats() {
-  const db = await getDatabase();
-  const total = await db.getAllAsync('SELECT COUNT(*) as count FROM customers');
-  const repairs = await db.getAllAsync(
-    `SELECT COUNT(*) as count FROM customers WHERE purpose LIKE '%Repair%'`
-  );
-  const purchases = await db.getAllAsync(
-    `SELECT COUNT(*) as count FROM customers WHERE purpose LIKE '%Purchase%'`
-  );
-
-  return {
-    total: total[0]?.count || 0,
-    repairs: repairs[0]?.count || 0,
-    purchases: purchases[0]?.count || 0,
-  };
-}
-
-export async function searchCustomersByPhonePrefix(digits, limit = 5) {
-  if (!digits || !digits.trim()) return [];
-  const db = await getDatabase();
-  const keyword = `%${digits.trim()}%`;
-  return await db.getAllAsync(
-    `SELECT * FROM customers WHERE phone LIKE ? ORDER BY id DESC LIMIT ?`,
-    [keyword, limit]
-  );
-}
-
-export async function convertCustomerPurpose(id, newPurpose, appendNote = '') {
-  if (!id) throw new Error('Customer ID is required');
-  if (!newPurpose || !newPurpose.trim()) throw new Error('New purpose is required');
-
-  const customer = await getCustomerById(id);
-  if (!customer) throw new Error('Customer record not found');
-
-  const currentNotes = customer.notes || '';
-  const timestamp = new Date().toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-  const conversionLog = `\n[Converted from "${customer.purpose}" to "${newPurpose.trim()}" on ${timestamp}]${
-    appendNote ? ' ' + appendNote.trim() : ''
-  }`;
-  const updatedNotes = (currentNotes + conversionLog).trim();
-
-  const cleanNewPurpose = newPurpose.trim();
-  const lowerNewPurpose = cleanNewPurpose.toLowerCase();
-  const isTargetEnquiry = lowerNewPurpose.includes('inquiry') || lowerNewPurpose.includes('enquiry');
-
-  const db = await getDatabase();
-  if (isTargetEnquiry) {
-    await db.runAsync(
-      `UPDATE customers SET purpose = ?, notes = ? WHERE id = ?`,
-      [cleanNewPurpose, updatedNotes, id]
-    );
-  } else {
-    const nextStatus = lowerNewPurpose.includes('purchase') ? 'Converted' : 'In Progress';
-    const closedAt = new Date().toISOString();
-    await db.runAsync(
-      `UPDATE customers SET purpose = ?, notes = ?, status = ?, closed_at = COALESCE(closed_at, ?) WHERE id = ?`,
-      [cleanNewPurpose, updatedNotes, nextStatus, closedAt, id]
-    );
-  }
-
-  return await getCustomerById(id);
-}
-
-export async function convertInquiryToRepair(customerId, form) {
-  if (!customerId) throw new Error('Customer ID is required');
+export async function convertEnquiryToRepair(enquiryId, form) {
+  if (!enquiryId) throw new Error('Enquiry ID is required');
 
   const {
     phone = '',
@@ -1431,7 +1638,6 @@ export async function convertInquiryToRepair(customerId, form) {
     estimated_cost = 0,
     advance_paid = 0,
     status = 'In Progress',
-    purpose = 'Repair / Service',
     alt_phone = '',
     passcode = '',
     passcode_disabled = 0,
@@ -1442,182 +1648,123 @@ export async function convertInquiryToRepair(customerId, form) {
   const cleanPhone = (phone || '').trim();
   const cleanAltPhone = (alt_phone || '').trim();
   const cleanName = (name || '').trim() || 'Walk-in Customer';
-  const cleanPurpose = (purpose || 'Repair / Service').trim();
-  const cleanStatus = status && status !== 'Inquiry' ? status.trim() : 'In Progress';
-  const cleanCostStr = String(estimated_cost !== undefined && estimated_cost !== null ? estimated_cost : '').replace(/[^0-9.]/g, '');
+  const cleanStatus =
+    status && status !== 'Inquiry' && status !== 'Enquiry' ? status.trim() : 'In Progress';
+  const cleanCostStr = String(
+    estimated_cost !== undefined && estimated_cost !== null ? estimated_cost : ''
+  ).replace(/[^0-9.]/g, '');
   const parsedCost = cleanCostStr && !isNaN(cleanCostStr) ? parseFloat(cleanCostStr) : 0;
-  const cleanAdvStr = String(advance_paid !== undefined && advance_paid !== null ? advance_paid : '').replace(/[^0-9.]/g, '');
+  const cleanAdvStr = String(
+    advance_paid !== undefined && advance_paid !== null ? advance_paid : ''
+  ).replace(/[^0-9.]/g, '');
   const parsedAdvance = cleanAdvStr && !isNaN(cleanAdvStr) ? parseFloat(cleanAdvStr) : 0;
 
-  const db = await getDatabase();
+  // 1. Find or create customer record
+  const customer = await findOrCreateCustomer({
+    name: cleanName,
+    phone: cleanPhone,
+    alt_phone: cleanAltPhone,
+    email,
+    address,
+    notes,
+  });
 
-  // 1. Sync or create repair record
-  const existingRepairs = await getRepairsByCustomerId(customerId);
-  let repairRecord = null;
-  if (existingRepairs && existingRepairs.length > 0) {
-    const rId = existingRepairs[0].id;
-    repairRecord = await updateRepair(rId, {
-      customer_id: customerId,
-      device_model: device_model || existingRepairs[0].device_model || 'Device',
-      imei: imei || existingRepairs[0].imei || '',
-      issue: notes || existingRepairs[0].issue || '',
-      purpose: cleanPurpose,
-      status: cleanStatus,
-      delivery_date: delivery_date || '',
-      estimated_cost: parsedCost,
-      advance_paid: parsedAdvance,
-      notes: notes || '',
-      passcode,
-      passcode_disabled,
-      sim_returned,
-      sd_returned,
-      alt_phone: cleanAltPhone,
-    });
-  } else {
-    repairRecord = await addRepair({
-      customer_id: customerId,
-      device_model: device_model || 'Device',
-      imei: imei || '',
-      issue: notes || '',
-      purpose: cleanPurpose,
-      status: cleanStatus,
-      delivery_date: delivery_date || '',
-      estimated_cost: parsedCost,
-      advance_paid: parsedAdvance,
-      notes: notes || '',
-      passcode,
-      passcode_disabled,
-      sim_returned,
-      sd_returned,
-      alt_phone: cleanAltPhone,
-    });
-  }
+  // 2. Find or create device record
+  const device = await findOrCreateDevice({
+    customer_id: customer.id,
+    imei,
+    model: device_model || 'Device',
+  });
 
+  // 3. Create repair linked to customer, device, and enquiry_id
+  const repairRecord = await addRepair({
+    customer_id: customer.id,
+    device_id: device ? device.id : null,
+    enquiry_id: enquiryId,
+    device_model: device_model || 'Device',
+    imei: imei || '',
+    issue: notes || '',
+    status: cleanStatus,
+    delivery_date: delivery_date || '',
+    estimated_cost: parsedCost,
+    advance_paid: parsedAdvance,
+    notes: notes || '',
+    passcode,
+    passcode_disabled,
+    sim_returned,
+    sd_returned,
+    alt_phone: cleanAltPhone,
+  });
+
+  // 4. Mark source enquiry as Converted
   const closedAtTimestamp = new Date().toISOString();
-
-  // 2. Update customer record: atomically close the source enquiry and link repair ID
+  const db = await getDatabase();
   await db.runAsync(
-    `UPDATE customers SET
-      phone = ?,
-      purpose = ?,
-      name = ?,
+    `UPDATE enquiries SET
+      customer_id = ?,
+      device_id = COALESCE(device_id, ?),
+      customer_name = ?,
+      customer_phone = ?,
+      alt_phone = ?,
       device_model = ?,
       imei = ?,
-      email = ?,
-      address = ?,
-      notes = ?,
-      status = ?,
-      delivery_date = ?,
+      status = 'Converted',
       estimated_cost = ?,
-      advance_paid = ?,
       closed_at = ?,
-      converted_repair_id = ?,
-      alt_phone = ?
+      updated_at = ?
     WHERE id = ?`,
     [
-      cleanPhone,
-      cleanPurpose,
+      customer.id,
+      device ? device.id : null,
       cleanName,
+      cleanPhone,
+      cleanAltPhone,
       (device_model || '').trim(),
       (imei || '').trim(),
-      (email || '').trim(),
-      (address || '').trim(),
-      (notes || '').trim(),
-      'converted',
-      (delivery_date || '').trim(),
       parsedCost,
-      parsedAdvance,
       closedAtTimestamp,
-      repairRecord.id,
-      cleanAltPhone,
-      customerId,
+      closedAtTimestamp,
+      enquiryId,
     ]
   );
 
   return {
-    customer: await getCustomerById(customerId),
+    customer: await getCustomerById(customer.id),
+    device,
     repair: repairRecord,
-    closedCustomerId: customerId,
+    closedEnquiryId: enquiryId,
   };
 }
 
-export async function getCustomerByIMEI(imei) {
-  if (!imei || !imei.trim()) return null;
-  const db = await getDatabase();
-  const clean = imei.trim();
+export const convertInquiryToRepair = convertEnquiryToRepair;
 
-  const direct = await db.getFirstAsync(
-    'SELECT * FROM customers WHERE imei = ? ORDER BY id DESC LIMIT 1',
-    [clean]
-  );
-  if (direct) return direct;
-
-  try {
-    const rep = await db.getFirstAsync(
-      `SELECT r.*, c.name, c.phone, c.email, c.address 
-       FROM repairs r 
-       JOIN customers c ON r.customer_id = c.id 
-       WHERE r.imei = ? 
-       ORDER BY r.id DESC LIMIT 1`,
-      [clean]
-    );
-    if (rep) {
-      return {
-        ...rep,
-        device_model: rep.device_model,
-        purpose: rep.purpose,
-        status: rep.status,
-        notes: rep.notes || rep.issue,
-        customer_id: rep.customer_id,
-      };
-    }
-  } catch (e) {
-    // fallback
-  }
-
-  return null;
-}
+// -------------------------------------------------------------
+// IMEI & Device Lookup Engine
+// -------------------------------------------------------------
 
 export async function getDeviceHistoryByIMEI(imei) {
   if (!imei || !imei.trim()) return [];
   const db = await getDatabase();
   const clean = imei.trim();
 
-  const customerHistory = await db.getAllAsync(
-    'SELECT * FROM customers WHERE imei = ? ORDER BY id DESC',
+  const repairHistory = await db.getAllAsync(
+    `SELECT r.*, c.name as customer_name, c.phone as customer_phone, 'repair' as record_type
+     FROM repairs r
+     JOIN customers c ON r.customer_id = c.id
+     WHERE r.imei = ?
+     ORDER BY r.id DESC`,
     [clean]
   );
-  if (customerHistory && customerHistory.length > 0) {
-    return customerHistory;
-  }
 
-  try {
-    const repairHistory = await db.getAllAsync(
-      `SELECT r.*, c.name as customer_name, c.phone as customer_phone 
-       FROM repairs r 
-       JOIN customers c ON r.customer_id = c.id 
-       WHERE r.imei = ? 
-       ORDER BY r.id DESC`,
-      [clean]
-    );
-    if (repairHistory && repairHistory.length > 0) {
-      return repairHistory;
-    }
-  } catch (e) {
-    // fallback
-  }
-
-  return [];
-}
-
-export async function searchCustomersByIMEIPrefix(digits, limit = 5) {
-  if (!digits || !digits.trim()) return [];
-  const db = await getDatabase();
-  const keyword = `%${digits.trim()}%`;
-  return await db.getAllAsync(
-    'SELECT * FROM customers WHERE imei LIKE ? ORDER BY id DESC LIMIT ?',
-    [keyword, limit]
+  const enquiryHistory = await db.getAllAsync(
+    `SELECT e.*, e.customer_name, e.customer_phone, 'enquiry' as record_type
+     FROM enquiries e
+     WHERE e.imei = ?
+     ORDER BY e.id DESC`,
+    [clean]
   );
+
+  return [...(repairHistory || []), ...(enquiryHistory || [])];
 }
 
 export async function lookupIMEI(rawImei) {
@@ -1630,11 +1777,17 @@ export async function lookupIMEI(rawImei) {
     return { type: 'inventory', item: inventoryItem };
   }
 
-  // 2. Check Customer Records
-  const customer = await getCustomerByIMEI(clean);
-  if (customer) {
-    const history = await getDeviceHistoryByIMEI(clean);
-    return { type: 'customer', customer, history };
+  // 2. Check Customer / Repair / Enquiry Devices
+  const device = await getDeviceByIMEI(clean);
+  const history = await getDeviceHistoryByIMEI(clean);
+  if (device || history.length > 0) {
+    let customer = null;
+    if (device?.customer_id) {
+      customer = await getCustomerById(device.customer_id);
+    } else if (history[0]?.customer_id) {
+      customer = await getCustomerById(history[0].customer_id);
+    }
+    return { type: 'customer', customer, device, history };
   }
 
   // 3. Brand New Device
@@ -1648,17 +1801,18 @@ export async function lookupIMEI(rawImei) {
 export async function getDeliveriesDueToday() {
   const db = await getDatabase();
   return await db.getAllAsync(
-    `SELECT * FROM customers 
-     WHERE purpose LIKE '%Repair%' 
-       AND (status IS NULL OR status != 'Delivered')
+    `SELECT r.*, c.name as name, c.phone as phone, c.name as customer_name, c.phone as customer_phone
+     FROM repairs r
+     JOIN customers c ON r.customer_id = c.id
+     WHERE (r.status IS NULL OR r.status != 'Delivered')
        AND (
-         delivery_date = date('now', 'localtime') 
-         OR status = 'Ready for Delivery'
-         OR (delivery_date IS NULL AND date(created_at) = date('now', 'localtime'))
+         r.delivery_date = date('now', 'localtime')
+         OR r.status = 'Ready for Delivery'
+         OR (r.delivery_date IS NULL AND date(r.created_at) = date('now', 'localtime'))
        )
-     ORDER BY 
-       CASE WHEN status = 'Ready for Delivery' THEN 0 ELSE 1 END,
-       id DESC`
+     ORDER BY
+       CASE WHEN r.status = 'Ready for Delivery' THEN 0 ELSE 1 END,
+       r.id DESC`
   );
 }
 
@@ -1667,11 +1821,8 @@ export async function getNextActionSuggestions() {
 
   // 1. Pending Enquiries needing follow-up (created in last 7 days, excluding closed/converted)
   const pendingInquiries = await db.getAllAsync(
-    `SELECT * FROM customers 
-     WHERE (purpose LIKE '%Inquiry%' OR purpose LIKE '%Enquiry%') 
-       AND (status IS NULL OR status = 'Inquiry' OR status = 'Enquiry')
-       AND status NOT IN ('converted', 'Converted', 'closed', 'Closed')
-       AND (converted_repair_id IS NULL OR converted_repair_id = 0)
+    `SELECT * FROM enquiries
+     WHERE status NOT IN ('converted', 'Converted', 'closed', 'Closed')
        AND (closed_at IS NULL OR closed_at = '')
        AND created_at >= date('now', '-7 days')
      ORDER BY id DESC LIMIT 5`
@@ -1679,19 +1830,20 @@ export async function getNextActionSuggestions() {
 
   // 2. Critical Low Stock items (quantity <= 3)
   const criticalStock = await db.getAllAsync(
-    `SELECT * FROM items 
-     WHERE quantity <= 3 
+    `SELECT * FROM items
+     WHERE quantity <= 3
      ORDER BY quantity ASC, id DESC LIMIT 5`
   );
 
   // 3. Overdue Repairs (promised date past, not delivered)
   const overdueRepairs = await db.getAllAsync(
-    `SELECT * FROM customers 
-     WHERE purpose LIKE '%Repair%' 
-       AND delivery_date < date('now', 'localtime')
-       AND delivery_date != ''
-       AND (status IS NULL OR status != 'Delivered')
-     ORDER BY delivery_date ASC LIMIT 5`
+    `SELECT r.*, c.name as name, c.phone as phone, c.name as customer_name, c.phone as customer_phone
+     FROM repairs r
+     JOIN customers c ON r.customer_id = c.id
+     WHERE r.delivery_date < date('now', 'localtime')
+       AND r.delivery_date != ''
+       AND (r.status IS NULL OR r.status != 'Delivered')
+     ORDER BY r.delivery_date ASC LIMIT 5`
   );
 
   return {
@@ -1701,35 +1853,22 @@ export async function getNextActionSuggestions() {
   };
 }
 
-export async function updateCustomerStatus(id, newStatus) {
-  if (!id) throw new Error('Customer ID is required');
-  const db = await getDatabase();
-  await db.runAsync('UPDATE customers SET status = ? WHERE id = ?', [newStatus, id]);
-  try {
-    // Only update repairs that belong to this customer, not unrelated rows with same id
-    await db.runAsync('UPDATE repairs SET status = ? WHERE customer_id = ?', [newStatus, id]);
-  } catch (e) {}
-  return await getCustomerById(id);
-}
-
 export async function getHomeDashboardStats() {
   const db = await getDatabase();
 
   const dueToday = await db.getAllAsync(
-    `SELECT COUNT(*) as count FROM customers 
-     WHERE purpose LIKE '%Repair%' 
-       AND (status IS NULL OR status != 'Delivered')
+    `SELECT COUNT(*) as count FROM repairs
+     WHERE (status IS NULL OR status != 'Delivered')
        AND (
-         delivery_date = date('now', 'localtime') 
+         delivery_date = date('now', 'localtime')
          OR status = 'Ready for Delivery'
          OR (delivery_date IS NULL AND date(created_at) = date('now', 'localtime'))
        )`
   );
 
   const inProgressRepairs = await db.getAllAsync(
-    `SELECT COUNT(*) as count FROM customers 
-     WHERE purpose LIKE '%Repair%' 
-       AND (status IS NULL OR status = 'In Progress')`
+    `SELECT COUNT(*) as count FROM repairs
+     WHERE (status IS NULL OR status = 'In Progress')`
   );
 
   const lowStock = await db.getAllAsync('SELECT COUNT(*) as count FROM items WHERE quantity < 10');

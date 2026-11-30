@@ -23,9 +23,11 @@ import QuickCustomerEntryModal from '../components/QuickCustomerEntryModal';
 import { borderRadius, colors, shadows } from '../constants/theme';
 import {
   addCustomer,
-  convertCustomerPurpose,
-  convertInquiryToRepair,
-  getCustomerByIMEI,
+  addEnquiry,
+  addRepair,
+  convertEnquiryToRepair,
+  findOrCreateCustomer,
+  getDeviceByIMEI,
   getCustomerByPhone,
   searchCustomersByPhonePrefix,
   updateCustomer,
@@ -79,7 +81,7 @@ export default function AddCustomerScreen({ route }) {
     const clean = cleanIMEI(val);
     if (clean.length >= 6) {
       try {
-        const existingCustomer = await getCustomerByIMEI(clean);
+        const existingCustomer = await getDeviceByIMEI(clean);
         if (existingCustomer) {
           setMatchedDeviceOwner(existingCustomer);
           if (isUnconvertedEnquiry(existingCustomer)) {
@@ -433,7 +435,7 @@ export default function AddCustomerScreen({ route }) {
           purpose: form.purpose || 'Repair',
           status: form.status === 'Inquiry' ? 'In Progress' : (form.status || 'In Progress'),
         };
-        await convertInquiryToRepair(inquiryConversionTarget.id, finalForm);
+        await convertEnquiryToRepair(inquiryConversionTarget.id, finalForm);
         Alert.alert(
           '✅ Inquiry Changed to Repair',
           `Successfully converted inquiry to active repair for ${finalForm.name}.`,
@@ -444,24 +446,53 @@ export default function AddCustomerScreen({ route }) {
             },
           ]
         );
-      } else {
-        const finalForm = {
-          ...form,
-          name: form.name.trim() || (isInquiry ? 'Walk-in Customer' : ''),
-          status: isInquiry ? 'Enquiry' : form.status,
-        };
-        await addCustomer(finalForm);
+      } else if (isInquiry) {
+        await addEnquiry({
+          customer_name: form.name.trim() || 'Walk-in Customer',
+          customer_phone: form.phone.trim(),
+          alt_phone: form.alt_phone?.trim() || '',
+          device_model: form.device_model?.trim() || '',
+          imei: form.imei?.trim() || '',
+          enquiry_type: form.purpose || 'Enquiry',
+          notes: form.notes?.trim() || '',
+          estimated_cost: form.estimated_cost || 0,
+        });
         Alert.alert(
-          isInquiry ? '✅ Enquiry Logged' : '✅ Customer Saved',
-          isInquiry
-            ? 'Enquiry recorded successfully. You can convert it to a repair or record a purchase from Enquiries.'
-            : 'Customer record was successfully added.',
-          [
-            {
-              text: 'OK',
-              onPress: () => navigation.goBack(),
-            },
-          ]
+          '✅ Enquiry Logged',
+          'Enquiry recorded successfully. You can convert it to a repair or record a purchase from Enquiries.',
+          [{ text: 'OK', onPress: () => navigation.goBack() }]
+        );
+      } else {
+        const customer = await findOrCreateCustomer({
+          name: form.name.trim(),
+          phone: form.phone.trim(),
+          alt_phone: form.alt_phone?.trim() || '',
+          email: form.email?.trim() || '',
+          address: form.address?.trim() || '',
+          notes: form.notes?.trim() || '',
+        });
+        if (form.device_model || form.imei || (form.purpose && form.purpose.toLowerCase().includes('repair'))) {
+          await addRepair({
+            customer_id: customer.id,
+            device_model: form.device_model?.trim() || 'Device',
+            imei: form.imei?.trim() || '',
+            issue: form.notes?.trim() || '',
+            status: form.status || 'In Progress',
+            delivery_date: form.delivery_date?.trim() || '',
+            estimated_cost: form.estimated_cost || 0,
+            advance_paid: form.advance_paid || 0,
+            notes: form.notes?.trim() || '',
+            passcode: form.passcode?.trim() || '',
+            passcode_disabled: form.passcode_disabled ? 1 : 0,
+            sim_returned: form.sim_returned !== undefined ? form.sim_returned : 1,
+            sd_returned: form.sd_returned ? 1 : 0,
+            alt_phone: form.alt_phone?.trim() || '',
+          });
+        }
+        Alert.alert(
+          '✅ Customer Saved',
+          'Customer record was successfully added.',
+          [{ text: 'OK', onPress: () => navigation.goBack() }]
         );
       }
     } catch (err) {

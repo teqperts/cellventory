@@ -74,9 +74,11 @@ async function uploadJsonToFirebaseStorage(objectPath, jsonString, currentUser) 
 export async function createDatabaseSnapshot() {
   const db = await getDatabase();
 
-  const [items, customers, repairs, sales, inventoryMovements] = await Promise.all([
+  const [items, customers, devices, enquiries, repairs, sales, inventoryMovements] = await Promise.all([
     db.getAllAsync('SELECT * FROM items ORDER BY id ASC'),
     db.getAllAsync('SELECT * FROM customers ORDER BY id ASC'),
+    db.getAllAsync('SELECT * FROM devices ORDER BY id ASC'),
+    db.getAllAsync('SELECT * FROM enquiries ORDER BY id ASC'),
     db.getAllAsync('SELECT * FROM repairs ORDER BY id ASC'),
     db.getAllAsync('SELECT * FROM sales ORDER BY id ASC'),
     db.getAllAsync('SELECT * FROM inventory_movements ORDER BY id ASC'),
@@ -86,13 +88,15 @@ export async function createDatabaseSnapshot() {
   const currentUser = auth.currentUser;
 
   return {
-    version: '1.0.0',
+    version: '2.0.0',
     timestamp,
     shop_uid: currentUser ? currentUser.uid : null,
     shop_email: currentUser ? currentUser.email : null,
     data: {
       items,
       customers,
+      devices,
+      enquiries,
       repairs,
       sales,
       inventory_movements: inventoryMovements,
@@ -100,6 +104,8 @@ export async function createDatabaseSnapshot() {
     stats: {
       items_count: items.length,
       customers_count: customers.length,
+      devices_count: devices.length,
+      enquiries_count: enquiries.length,
       repairs_count: repairs.length,
       sales_count: sales.length,
       inventory_movements_count: inventoryMovements.length,
@@ -216,6 +222,14 @@ export async function restoreDatabaseSnapshot(snapshot) {
       throw new Error(`Invalid snapshot data: ${tableName} must be an array.`);
     }
   }
+  const devices = snapshot.data.devices ?? [];
+  if (!Array.isArray(devices)) {
+    throw new Error('Invalid snapshot data: devices must be an array.');
+  }
+  const enquiries = snapshot.data.enquiries ?? [];
+  if (!Array.isArray(enquiries)) {
+    throw new Error('Invalid snapshot data: enquiries must be an array.');
+  }
   const inventoryMovements = snapshot.data.inventory_movements;
   if (inventoryMovements !== undefined && !Array.isArray(inventoryMovements)) {
     throw new Error('Invalid snapshot data: inventory_movements must be an array.');
@@ -228,9 +242,14 @@ export async function restoreDatabaseSnapshot(snapshot) {
   // Perform restore inside transaction
   await db.withTransactionAsync(async () => {
     await db.runAsync('DELETE FROM inventory_movements;');
+    await db.runAsync('DELETE FROM sales;');
+    await db.runAsync('DELETE FROM repairs;');
+    await db.runAsync('DELETE FROM enquiries;');
+    await db.runAsync('DELETE FROM devices;');
+    await db.runAsync('DELETE FROM customers;');
+    await db.runAsync('DELETE FROM items;');
 
     // 1. Items
-    await db.runAsync('DELETE FROM items;');
     await db.runAsync('DELETE FROM sqlite_sequence WHERE name="items";').catch(() => {});
     for (const item of items) {
       await db.runAsync(
@@ -254,53 +273,93 @@ export async function restoreDatabaseSnapshot(snapshot) {
     }
 
     // 2. Customers
-    await db.runAsync('DELETE FROM customers;');
     await db.runAsync('DELETE FROM sqlite_sequence WHERE name="customers";').catch(() => {});
     for (const c of customers) {
       await db.runAsync(
         `INSERT INTO customers (
-          id, phone, purpose, name, device_model, imei, email, address, notes,
-          created_at, status, delivery_date, estimated_cost, advance_paid, closed_at, converted_repair_id, alt_phone
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          id, name, phone, alt_phone, email, address, notes, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           c.id ?? null,
-          c.phone ?? '',
-          c.purpose ?? 'Customer',
           c.name ?? '',
-          c.device_model ?? null,
-          c.imei ?? null,
+          c.phone ?? '',
+          c.alt_phone ?? null,
           c.email ?? null,
           c.address ?? null,
           c.notes ?? null,
           c.created_at ?? null,
-          c.status ?? 'In Progress',
-          c.delivery_date ?? null,
-          c.estimated_cost ?? 0,
-          c.advance_paid ?? 0,
-          c.closed_at ?? null,
-          c.converted_repair_id ?? null,
-          c.alt_phone ?? null,
+          c.updated_at ?? c.created_at ?? null,
         ]
       );
     }
 
-    // 3. Repairs
-    await db.runAsync('DELETE FROM repairs;');
+    // 3. Devices
+    await db.runAsync('DELETE FROM sqlite_sequence WHERE name="devices";').catch(() => {});
+    for (const d of devices) {
+      await db.runAsync(
+        `INSERT INTO devices (
+          id, customer_id, imei, brand, model, device_type, serial_number, notes, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          d.id ?? null,
+          d.customer_id ?? null,
+          d.imei ?? null,
+          d.brand ?? null,
+          d.model ?? 'Device',
+          d.device_type ?? null,
+          d.serial_number ?? null,
+          d.notes ?? null,
+          d.created_at ?? null,
+          d.updated_at ?? null,
+        ]
+      );
+    }
+
+    // 4. Enquiries
+    await db.runAsync('DELETE FROM sqlite_sequence WHERE name="enquiries";').catch(() => {});
+    for (const e of enquiries) {
+      await db.runAsync(
+        `INSERT INTO enquiries (
+          id, customer_id, device_id, customer_name, customer_phone, alt_phone,
+          device_model, imei, enquiry_type, notes, status, estimated_cost, closed_at, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          e.id ?? null,
+          e.customer_id ?? null,
+          e.device_id ?? null,
+          e.customer_name ?? e.name ?? '',
+          e.customer_phone ?? e.phone ?? '',
+          e.alt_phone ?? null,
+          e.device_model ?? null,
+          e.imei ?? null,
+          e.enquiry_type ?? 'Enquiry',
+          e.notes ?? null,
+          e.status ?? 'Open',
+          e.estimated_cost ?? 0,
+          e.closed_at ?? null,
+          e.created_at ?? null,
+          e.updated_at ?? null,
+        ]
+      );
+    }
+
+    // 5. Repairs
     await db.runAsync('DELETE FROM sqlite_sequence WHERE name="repairs";').catch(() => {});
     for (const r of repairs) {
       await db.runAsync(
         `INSERT INTO repairs (
-          id, customer_id, device_model, imei, issue, purpose, status, delivery_date,
+          id, customer_id, device_id, enquiry_id, device_model, imei, issue, status, delivery_date,
           estimated_cost, advance_paid, notes, passcode, passcode_disabled, sim_returned, sd_returned, alt_phone,
           created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           r.id ?? null,
           r.customer_id,
+          r.device_id ?? null,
+          r.enquiry_id ?? null,
           r.device_model ?? '',
           r.imei ?? null,
           r.issue ?? null,
-          r.purpose ?? 'Repair / Service',
           r.status ?? 'In Progress',
           r.delivery_date ?? null,
           r.estimated_cost ?? 0,
@@ -317,16 +376,17 @@ export async function restoreDatabaseSnapshot(snapshot) {
       );
     }
 
-    // 4. Sales
-    await db.runAsync('DELETE FROM sales;');
+    // 6. Sales
     await db.runAsync('DELETE FROM sqlite_sequence WHERE name="sales";').catch(() => {});
     for (const s of sales) {
       await db.runAsync(
-        `INSERT INTO sales (id, item_id, item_name, category, quantity, cost_price, sold_price, payment_mode, customer_name, customer_phone, customer_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        `INSERT INTO sales (id, item_id, customer_id, enquiry_id, item_name, category, quantity, cost_price, sold_price, payment_mode, customer_name, customer_phone, notes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           s.id ?? null,
           s.item_id ?? null,
+          s.customer_id ?? null,
+          s.enquiry_id ?? null,
           s.item_name ?? 'Item',
           s.category ?? null,
           s.quantity ?? 1,
@@ -335,7 +395,7 @@ export async function restoreDatabaseSnapshot(snapshot) {
           s.payment_mode ?? 'Cash',
           s.customer_name ?? null,
           s.customer_phone ?? null,
-          s.customer_id ?? null,
+          s.notes ?? null,
           s.created_at ?? null,
         ]
       );

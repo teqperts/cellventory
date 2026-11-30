@@ -7,13 +7,14 @@ export function isUnconvertedEnquiry(record) {
   if (!record) return false;
 
   const status = String(record.status || '').toLowerCase();
-  const hasPurpose = Boolean(String(record.purpose || '').trim());
-  const isEnquiry = hasPurpose
-    ? isEnquiryPurpose(record.purpose)
-    : status === 'inquiry' || status === 'enquiry';
-  const hasRepairConversion = Number(record.converted_repair_id) > 0;
+  if (status === 'converted' || status === 'closed') return false;
+  if (record.closed_at) return false;
 
-  return isEnquiry && !hasRepairConversion;
+  if (record.purpose) {
+    return isEnquiryPurpose(record.purpose) && !(Number(record.converted_repair_id) > 0);
+  }
+
+  return true;
 }
 
 export function partitionCustomerRecords(records = []) {

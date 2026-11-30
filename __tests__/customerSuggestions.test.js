@@ -55,71 +55,44 @@ describe('Customer Phone Auto-Suggestions & Inquiry Conversion', () => {
     });
   });
 
-  describe('convertCustomerPurpose()', () => {
-    it('converts customer purpose from Inquiry to Repair / Service and appends note', async () => {
-      const initialCustomer = {
-        id: 12,
+  describe('convertEnquiryToRepair()', () => {
+    it('converts an enquiry into a customer, device, and repair with enquiry_id', async () => {
+      const mockCust = { id: 12, name: 'Rahul Verma', phone: '9812345678' };
+      const mockDevice = { id: 5, customer_id: 12, model: 'iPhone 13', imei: '' };
+
+      // findOrCreateCustomer -> existing customer
+      mockGetFirstAsync.mockResolvedValueOnce(mockCust);
+      // findOrCreateDevice -> existing device
+      mockGetFirstAsync.mockResolvedValueOnce(mockDevice);
+      // addRepair -> insert
+      mockRunAsync.mockResolvedValueOnce({ lastInsertRowId: 88 });
+      // update enquiries -> converted
+      mockRunAsync.mockResolvedValueOnce({ changes: 1 });
+      // final getCustomerById
+      mockGetFirstAsync.mockResolvedValueOnce(mockCust);
+
+      const result = await dbHelper.convertEnquiryToRepair(21, {
         name: 'Rahul Verma',
         phone: '9812345678',
-        purpose: 'Inquiry / Quotation',
         device_model: 'iPhone 13',
-        notes: 'Price check for OLED screen',
-      };
-
-      const updatedCustomer = {
-        ...initialCustomer,
-        purpose: 'Repair / Service',
-        notes: 'Price check for OLED screen\n[Converted from "Inquiry / Quotation" to "Repair / Service"] Proceeding with repair',
-      };
-
-      // First call: getCustomerById before update
-      mockGetFirstAsync.mockResolvedValueOnce(initialCustomer);
-      // Second call: getCustomerById after update
-      mockGetFirstAsync.mockResolvedValueOnce(updatedCustomer);
-
-      const result = await dbHelper.convertCustomerPurpose(
-        12,
-        'Repair / Service',
-        'Proceeding with repair'
-      );
-
-      expect(mockRunAsync).toHaveBeenCalledWith(
-        expect.stringContaining('UPDATE customers SET purpose = ?, notes = ?, status = ?, closed_at = COALESCE(closed_at, ?) WHERE id = ?'),
-        expect.arrayContaining(['Repair / Service', 'In Progress', 12])
-      );
-      expect(result.purpose).toBe('Repair / Service');
-    });
-
-    it('converts customer purpose to Purchase / Accessory', async () => {
-      const initialCustomer = {
-        id: 14,
-        name: 'Sneha Patel',
-        phone: '9988776655',
-        purpose: 'Inquiry / Quotation',
-        notes: '',
-      };
-
-      mockGetFirstAsync.mockResolvedValueOnce(initialCustomer);
-      mockGetFirstAsync.mockResolvedValueOnce({
-        ...initialCustomer,
-        purpose: 'Purchase / Accessory',
+        notes: 'OLED screen replacement',
       });
 
-      const result = await dbHelper.convertCustomerPurpose(14, 'Purchase / Accessory');
-
       expect(mockRunAsync).toHaveBeenCalledWith(
-        expect.stringContaining('UPDATE customers SET purpose = ?, notes = ?, status = ?, closed_at = COALESCE(closed_at, ?) WHERE id = ?'),
-        expect.arrayContaining(['Purchase / Accessory', 'Converted', 14])
+        expect.stringContaining('INSERT INTO repairs'),
+        expect.arrayContaining([12, 5, 21, 'iPhone 13'])
       );
-      expect(result.purpose).toBe('Purchase / Accessory');
+      expect(mockRunAsync).toHaveBeenCalledWith(
+        expect.stringContaining('UPDATE enquiries SET'),
+        expect.arrayContaining([12, 5, 21])
+      );
+      expect(result.closedEnquiryId).toBe(21);
+      expect(result.repair.id).toBe(88);
     });
 
-    it('throws error if customer ID or new purpose is missing', async () => {
-      await expect(dbHelper.convertCustomerPurpose(null, 'Repair / Service')).rejects.toThrow(
-        'Customer ID is required'
-      );
-      await expect(dbHelper.convertCustomerPurpose(14, '')).rejects.toThrow(
-        'New purpose is required'
+    it('throws error if enquiry ID is missing', async () => {
+      await expect(dbHelper.convertEnquiryToRepair(null, {})).rejects.toThrow(
+        'Enquiry ID is required'
       );
     });
   });
@@ -371,54 +344,60 @@ describe('Customer Phone Auto-Suggestions & Inquiry Conversion', () => {
   });
 
   describe('Enquiry-to-Repair Conversion and Atomic Closure', () => {
-    it('atomically marks customer status as converted, sets closed_at, and records repair_id', async () => {
-      // Mock existing customer
+    it('atomically marks enquiry status as Converted, sets closed_at, and links enquiry_id on repair', async () => {
       const existingCustomer = {
-        id: 88,
+        id: 55,
+        name: 'Karan Mehra',
+        phone: '9876500000',
+      };
+      const existingDevice = {
+        id: 12,
+        customer_id: 55,
+        model: 'OnePlus 9',
+        imei: '862900030123457',
+      };
+      mockGetFirstAsync
+        .mockResolvedValueOnce(existingCustomer)
+        .mockResolvedValueOnce(existingDevice)
+        .mockResolvedValueOnce(existingCustomer);
+
+      const repairPayload = {
         name: 'Karan Mehra',
         phone: '9876500000',
         device_model: 'OnePlus 9',
         imei: '862900030123457',
-        status: 'Inquiry',
         notes: 'Screen flicker issue',
-      };
-      mockGetFirstAsync.mockResolvedValueOnce(existingCustomer);
-
-      const repairPayload = {
-        device_model: 'OnePlus 9',
-        issue: 'Screen flicker issue',
         estimated_cost: 3500,
         advance_paid: 500,
         status: 'In Progress',
       };
 
-      const result = await dbHelper.convertInquiryToRepair(88, repairPayload);
+      const result = await dbHelper.convertEnquiryToRepair(88, repairPayload);
 
-      // Verify that customer update sets status='converted', closed_at, and converted_repair_id
       expect(mockRunAsync).toHaveBeenCalledWith(
-        expect.stringContaining("closed_at = ?"),
-        expect.arrayContaining(['converted', expect.any(String), expect.any(Number), 88])
+        expect.stringContaining('INSERT INTO repairs'),
+        expect.arrayContaining([55, 12, 88, 'OnePlus 9'])
+      );
+      expect(mockRunAsync).toHaveBeenCalledWith(
+        expect.stringContaining("status = 'Converted'"),
+        expect.arrayContaining([55, 12, 'Karan Mehra', '9876500000', 88])
       );
       expect(result).toHaveProperty('repair');
-      expect(result).toHaveProperty('closedCustomerId', 88);
+      expect(result).toHaveProperty('closedEnquiryId', 88);
     });
 
     it('excludes converted and closed enquiries from getNextActionSuggestions', async () => {
-      mockGetAllAsync.mockResolvedValueOnce([]); // upcoming deliveries
+      mockGetAllAsync.mockResolvedValueOnce([]); // pending enquiries
+      mockGetAllAsync.mockResolvedValueOnce([]); // critical stock
       mockGetAllAsync.mockResolvedValueOnce([]); // overdue repairs
-      mockGetAllAsync.mockResolvedValueOnce([]); // inquiry followups
 
       await dbHelper.getNextActionSuggestions();
 
-      // Check the inquiry query in getNextActionSuggestions:
-      // It should filter out status IN ('converted', 'Converted', 'closed', 'Closed')
-      // AND converted_repair_id IS NULL AND closed_at IS NULL
       const inquiryCall = mockGetAllAsync.mock.calls.find(call =>
-        call[0] && call[0].includes('customers') && call[0].includes('converted')
+        call[0] && call[0].includes('FROM enquiries') && call[0].includes('Converted')
       );
       expect(inquiryCall).toBeDefined();
       expect(inquiryCall[0]).toContain("status NOT IN ('converted', 'Converted', 'closed', 'Closed')");
-      expect(inquiryCall[0]).toContain('converted_repair_id IS NULL');
       expect(inquiryCall[0]).toContain('closed_at IS NULL');
     });
   });

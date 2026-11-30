@@ -77,15 +77,17 @@ describe('Normalized Customer & Multi-Device Repair Architecture', () => {
   });
 
   describe('addRepair()', () => {
-    it('creates a repair ticket linked to customer_id with financial costing', async () => {
-      mockRunAsync.mockResolvedValueOnce({ lastInsertRowId: 201, changes: 1 });
+    it('creates a repair ticket linked to customer_id and device_id with financial costing', async () => {
+      mockGetFirstAsync.mockResolvedValueOnce(null); // no existing device
+      mockRunAsync
+        .mockResolvedValueOnce({ lastInsertRowId: 11, changes: 1 }) // INSERT INTO devices
+        .mockResolvedValueOnce({ lastInsertRowId: 201, changes: 1 }); // INSERT INTO repairs
 
       const repair = await dbHelper.addRepair({
         customer_id: 101,
         device_model: 'iPhone 13 Pro',
         imei: '352099001761481',
         issue: 'Broken OLED display & battery swollen',
-        purpose: 'Repair / Service',
         status: 'In Progress',
         delivery_date: '2026-11-22',
         estimated_cost: '4500',
@@ -94,12 +96,17 @@ describe('Normalized Customer & Multi-Device Repair Architecture', () => {
 
       expect(repair.id).toBe(201);
       expect(repair.customer_id).toBe(101);
+      expect(repair.device_id).toBe(11);
       expect(repair.device_model).toBe('iPhone 13 Pro');
       expect(repair.estimated_cost).toBe(4500);
       expect(repair.advance_paid).toBe(1500);
       expect(mockRunAsync).toHaveBeenCalledWith(
+        expect.stringContaining('INSERT INTO devices'),
+        expect.arrayContaining([101, '352099001761481', 'iPhone 13 Pro'])
+      );
+      expect(mockRunAsync).toHaveBeenCalledWith(
         expect.stringContaining('INSERT INTO repairs'),
-        expect.arrayContaining([101, 'iPhone 13 Pro', '352099001761481', 4500, 1500])
+        expect.arrayContaining([101, 11, 'iPhone 13 Pro', '352099001761481', 4500, 1500])
       );
     });
 
@@ -135,7 +142,7 @@ describe('Normalized Customer & Multi-Device Repair Architecture', () => {
   });
 
   describe('getCustomerWithRepairs()', () => {
-    it('returns customer profile with embedded repairs and aggregate Khata financials', async () => {
+    it('returns customer profile with embedded repairs, devices, sales, and aggregate Khata financials', async () => {
       const mockCustomer = {
         id: 101,
         name: 'Sunil Kumar',
@@ -169,7 +176,10 @@ describe('Normalized Customer & Multi-Device Repair Architecture', () => {
       ];
 
       mockGetFirstAsync.mockResolvedValueOnce(mockCustomer);
-      mockGetAllAsync.mockResolvedValueOnce(mockRepairs);
+      mockGetAllAsync
+        .mockResolvedValueOnce(mockRepairs)
+        .mockResolvedValueOnce([]) // devices
+        .mockResolvedValueOnce([]); // sales
 
       const result = await dbHelper.getCustomerWithRepairs(101);
 
@@ -182,30 +192,16 @@ describe('Normalized Customer & Multi-Device Repair Architecture', () => {
       expect(result.stats.activeRepairsCount).toBe(2); // 2 in progress / ready, 1 delivered
       expect(result.stats.totalDevicesCount).toBe(3);
     });
-
-    it('excludes inquiry items from activeRepairsCount in getCustomerWithRepairs', async () => {
-      mockGetFirstAsync.mockResolvedValueOnce({ id: 102, name: 'Anil' });
-      const mockRepairs = [
-        { id: 1, estimated_cost: 2000, advance_paid: 500, status: 'In Progress', purpose: 'Repair / Service' },
-        { id: 2, estimated_cost: 1500, advance_paid: 0, status: 'Inquiry', purpose: 'Inquiry / Quotation' },
-      ];
-      mockGetAllAsync.mockResolvedValueOnce(mockRepairs);
-
-      const result = await dbHelper.getCustomerWithRepairs(102);
-
-      expect(result.stats.activeRepairsCount).toBe(1); // Only repair #1, inquiry #2 is excluded
-      expect(result.stats.totalEstimated).toBe(2000); // Only repair #1 is counted
-    });
   });
 
-  describe('getAllRepairs() with Inquiry filtering', () => {
-    it('queries repairs table excluding inquiries and non-repair records', async () => {
+  describe('getAllRepairs()', () => {
+    it('queries repairs table joined with customers ordered by id DESC', async () => {
       mockGetAllAsync.mockResolvedValueOnce([]);
 
       await dbHelper.getAllRepairs();
 
       expect(mockGetAllAsync).toHaveBeenCalledWith(
-        expect.stringContaining("r.purpose NOT LIKE '%Inquiry%' AND r.purpose NOT LIKE '%Enquiry%'")
+        expect.stringContaining('FROM repairs r')
       );
     });
   });
@@ -250,7 +246,10 @@ describe('Normalized Customer & Multi-Device Repair Architecture', () => {
 
   describe('addRepair() with Dispute Checklist & Passcode Safeguards', () => {
     it('persists passcode, passcode_disabled, sim_returned, sd_returned, and alt_phone', async () => {
-      mockRunAsync.mockResolvedValueOnce({ lastInsertRowId: 501, changes: 1 });
+      mockGetFirstAsync.mockResolvedValueOnce(null);
+      mockRunAsync
+        .mockResolvedValueOnce({ lastInsertRowId: 12, changes: 1 })
+        .mockResolvedValueOnce({ lastInsertRowId: 501, changes: 1 });
 
       const repair = await dbHelper.addRepair({
         customer_id: 101,
@@ -277,7 +276,10 @@ describe('Normalized Customer & Multi-Device Repair Architecture', () => {
     });
 
     it('supports disabled passcode flag correctly', async () => {
-      mockRunAsync.mockResolvedValueOnce({ lastInsertRowId: 502, changes: 1 });
+      mockGetFirstAsync.mockResolvedValueOnce(null);
+      mockRunAsync
+        .mockResolvedValueOnce({ lastInsertRowId: 13, changes: 1 })
+        .mockResolvedValueOnce({ lastInsertRowId: 502, changes: 1 });
 
       const repair = await dbHelper.addRepair({
         customer_id: 101,

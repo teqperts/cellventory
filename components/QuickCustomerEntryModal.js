@@ -21,11 +21,12 @@ import IMEIScannerModal from './IMEIScannerModal';
 import { borderRadius, colors, shadows } from '../constants/theme';
 import { useShop } from '../context/ShopContext';
 import {
-  addCustomer,
-  convertInquiryToRepair,
+  addEnquiry,
+  addRepair,
+  convertEnquiryToRepair,
   findOrCreateCustomer,
   formatTokenNumber,
-  getCustomerByIMEI,
+  getDeviceByIMEI,
   recordSale,
   searchCustomersByPhonePrefix,
   searchItems,
@@ -222,7 +223,7 @@ export default function QuickCustomerEntryModal({
     setErrorMessage('');
     if (cleaned.length >= 6) {
       try {
-        const deviceOwner = await getCustomerByIMEI(cleaned);
+        const deviceOwner = await getDeviceByIMEI(cleaned);
         if (deviceOwner) {
           setMatchedCustomer(deviceOwner);
           if (!phone && deviceOwner.phone) setPhone(deviceOwner.phone);
@@ -325,12 +326,11 @@ export default function QuickCustomerEntryModal({
 
       if (actionType === 'Enquiry') {
         const dev = enquiryDevice.trim() || repairDevice.trim() || matchedCustomer?.device_model || '';
-        const created = await addCustomer({
-          phone: cleanPhoneDigits,
+        const created = await addEnquiry({
+          customer_phone: cleanPhoneDigits,
           alt_phone: cleanAltPhoneDigits,
-          name: finalName,
-          purpose: 'Enquiry',
-          status: 'Enquiry',
+          customer_name: finalName,
+          enquiry_type: 'Enquiry',
           device_model: dev,
           imei: cleanImeiDigits,
           notes: enquiryNotes.trim(),
@@ -347,17 +347,15 @@ export default function QuickCustomerEntryModal({
           repairCustomer =
             matches.find((customer) => customer.phone === cleanPhoneDigits) || matches[0] || null;
         }
-        const inquiryIdForRepair =
-          sourceInquiryId || (isUnconvertedEnquiry(repairCustomer) ? repairCustomer.id : null);
+        const inquiryIdForRepair = sourceInquiryId || null;
 
         let created;
         let repairIdForToken;
         if (inquiryIdForRepair) {
-          const converted = await convertInquiryToRepair(inquiryIdForRepair, {
-            phone: cleanPhoneDigits || repairCustomer?.phone || '',
+          const converted = await convertEnquiryToRepair(inquiryIdForRepair, {
+            phone: cleanPhoneDigits || repairCustomer?.customer_phone || repairCustomer?.phone || '',
             alt_phone: cleanAltPhoneDigits || repairCustomer?.alt_phone || '',
-            name: repairCustomer?.name || finalName,
-            purpose: 'Repair',
+            name: repairCustomer?.customer_name || repairCustomer?.name || finalName,
             status: 'In Progress',
             device_model: dev,
             imei: cleanImeiDigits || repairCustomer?.imei || '',
@@ -373,24 +371,29 @@ export default function QuickCustomerEntryModal({
           created = converted.customer;
           repairIdForToken = converted.repair?.id || converted.customer?.id;
         } else {
-          created = await addCustomer({
+          const customer = await findOrCreateCustomer({
+            name: finalName,
             phone: cleanPhoneDigits,
             alt_phone: cleanAltPhoneDigits,
-            name: finalName,
-            purpose: 'Repair',
-            status: 'In Progress',
+          });
+          const repair = await addRepair({
+            customer_id: customer.id,
             device_model: dev,
             imei: cleanImeiDigits,
-            notes: repairIssue.trim(),
+            issue: repairIssue.trim(),
+            status: 'In Progress',
             delivery_date: repairDeliveryDate.trim(),
             estimated_cost: repairCost ? String(repairCost) : '0',
             advance_paid: repairAdvance ? String(repairAdvance) : '0',
+            notes: repairIssue.trim(),
             passcode: passcodeDisabled ? '' : passcode.trim(),
             passcode_disabled: passcodeDisabled ? 1 : 0,
             sim_returned: simReturned ? 1 : 0,
             sd_returned: sdReturned ? 1 : 0,
+            alt_phone: cleanAltPhoneDigits,
           });
-          repairIdForToken = created.repair_id || created.id;
+          created = customer;
+          repairIdForToken = repair.id;
         }
 
         const tokenNum = formatTokenNumber(repairIdForToken);
@@ -457,8 +460,7 @@ export default function QuickCustomerEntryModal({
           saleCustomer =
             matches.find((customer) => customer.phone === cleanPhoneDigits) || matches[0] || null;
         }
-        const inquiryIdForSale =
-          sourceInquiryId || (isUnconvertedEnquiry(saleCustomer) ? saleCustomer.id : null);
+        const inquiryIdForSale = sourceInquiryId || null;
 
         const saleRes = await recordSale({
           item_id: selectedItem?.id || null,
@@ -468,10 +470,10 @@ export default function QuickCustomerEntryModal({
           cost_price: selectedItem?.cost_price || 0,
           sold_price: priceNum,
           payment_mode: paymentMode,
-          customer_name: saleCustomer?.name || finalName,
-          customer_phone: cleanPhoneDigits || saleCustomer?.phone || '',
-          customer_id: sourceInquiryId || saleCustomer?.id || null,
-          convert_inquiry_id: inquiryIdForSale,
+          customer_name: saleCustomer?.customer_name || saleCustomer?.name || finalName,
+          customer_phone: cleanPhoneDigits || saleCustomer?.customer_phone || saleCustomer?.phone || '',
+          customer_id: sourceInquiryId ? saleCustomer?.customer_id || null : saleCustomer?.id || null,
+          enquiry_id: inquiryIdForSale,
         });
 
         if (cleanPhoneDigits && !saleCustomer && !sourceInquiryId) {

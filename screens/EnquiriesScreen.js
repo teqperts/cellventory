@@ -15,8 +15,7 @@ import {
 
 import QuickCustomerEntryModal from '../components/QuickCustomerEntryModal';
 import { borderRadius, colors, shadows } from '../constants/theme';
-import { getAllCustomers } from '../database/Helper';
-import { isUnconvertedEnquiry } from '../utils/enquiries';
+import { getOpenEnquiries } from '../database/Helper';
 
 export default function EnquiriesScreen() {
   const navigation = useNavigation();
@@ -28,8 +27,8 @@ export default function EnquiriesScreen() {
 
   const loadEnquiries = useCallback(async () => {
     try {
-      const customers = await getAllCustomers();
-      setEnquiries((customers || []).filter(isUnconvertedEnquiry));
+      const openEnquiries = await getOpenEnquiries();
+      setEnquiries(openEnquiries || []);
     } catch (error) {
       console.error('Failed to load enquiries:', error);
       Alert.alert('Error', 'Failed to load enquiries.');
@@ -51,8 +50,8 @@ export default function EnquiriesScreen() {
 
     return enquiries.filter((enquiry) =>
       [
-        enquiry.name,
-        enquiry.phone,
+        enquiry.customer_name || enquiry.name,
+        enquiry.customer_phone || enquiry.phone,
         enquiry.device_model,
         enquiry.imei,
         enquiry.notes,
@@ -66,8 +65,8 @@ export default function EnquiriesScreen() {
       customer: enquiry,
       initialValues: {
         convertInquiryId: enquiry.id,
-        phone: enquiry.phone || '',
-        name: enquiry.name || '',
+        phone: enquiry.customer_phone || enquiry.phone || '',
+        name: enquiry.customer_name || enquiry.name || '',
         device_model: enquiry.device_model || '',
         imei: enquiry.imei || '',
         notes: enquiry.notes || '',
@@ -94,10 +93,10 @@ export default function EnquiriesScreen() {
           </View>
           <View style={styles.contact}>
             <Text style={styles.name} numberOfLines={1}>
-              {item.name || 'Walk-in Enquiry'}
+              {item.customer_name || item.name || 'Walk-in Enquiry'}
             </Text>
             <Text style={styles.phone} numberOfLines={1}>
-              {item.phone || 'No phone number'}
+              {item.customer_phone || item.phone || 'No phone number'}
             </Text>
           </View>
           <View style={styles.badge}>

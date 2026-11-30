@@ -55,38 +55,42 @@ describe('Smart Universal IMEI Router & Device Identifier', () => {
       );
     });
 
-    it('returns type: "customer" with history when IMEI matches an existing customer', async () => {
+    it('returns type: "customer" with device and history when IMEI matches an existing device', async () => {
       // 1. Inventory check returns null
       mockGetFirstAsync.mockResolvedValueOnce(null);
 
-      // 2. Customer check returns customer
+      // 2. Device check returns device
+      const mockDevice = {
+        id: 7,
+        customer_id: 42,
+        imei: '352099001761481',
+        model: 'iPhone 13',
+      };
+      mockGetFirstAsync.mockResolvedValueOnce(mockDevice);
+
+      // 3. getDeviceHistoryByIMEI returns repair + enquiry history
+      const mockRepairHistory = [
+        { id: 11, customer_id: 42, device_model: 'iPhone 13', imei: '352099001761481', record_type: 'repair' },
+      ];
+      const mockEnquiryHistory = [
+        { id: 30, customer_name: 'Vikram Singh', customer_phone: '9876543210', imei: '352099001761481', record_type: 'enquiry' },
+      ];
+      mockGetAllAsync
+        .mockResolvedValueOnce(mockRepairHistory)
+        .mockResolvedValueOnce(mockEnquiryHistory);
+
+      // 4. Customer lookup by device.customer_id
       const mockCustomer = {
         id: 42,
         name: 'Vikram Singh',
         phone: '9876543210',
-        purpose: 'Repair / Service',
-        imei: '352099001761481',
-        device_model: 'iPhone 13',
       };
       mockGetFirstAsync.mockResolvedValueOnce(mockCustomer);
-
-      // 3. getDeviceHistoryByIMEI returns list of visits
-      const mockHistory = [
-        mockCustomer,
-        {
-          id: 30,
-          name: 'Vikram Singh',
-          phone: '9876543210',
-          purpose: 'Inquiry / Quotation',
-          imei: '352099001761481',
-          created_at: '2026-10-10T10:00:00.000Z',
-        },
-      ];
-      mockGetAllAsync.mockResolvedValueOnce(mockHistory);
 
       const res = await dbHelper.lookupIMEI('352099001761481');
 
       expect(res.type).toBe('customer');
+      expect(res.device).toEqual(mockDevice);
       expect(res.customer).toEqual(mockCustomer);
       expect(res.history).toHaveLength(2);
     });
@@ -105,20 +109,24 @@ describe('Smart Universal IMEI Router & Device Identifier', () => {
   });
 
   describe('getDeviceHistoryByIMEI()', () => {
-    it('queries all visits for a specific IMEI ordered by id DESC', async () => {
-      const mockVisits = [
-        { id: 10, purpose: 'Repair / Service', imei: '352099001761481' },
-        { id: 4, purpose: 'Inquiry / Quotation', imei: '352099001761481' },
-      ];
-      mockGetAllAsync.mockResolvedValueOnce(mockVisits);
+    it('queries repairs and enquiries for a specific IMEI ordered by id DESC', async () => {
+      const mockRepairs = [{ id: 10, imei: '352099001761481', record_type: 'repair' }];
+      const mockEnquiries = [{ id: 4, imei: '352099001761481', record_type: 'enquiry' }];
+      mockGetAllAsync
+        .mockResolvedValueOnce(mockRepairs)
+        .mockResolvedValueOnce(mockEnquiries);
 
       const history = await dbHelper.getDeviceHistoryByIMEI('352099001761481');
 
       expect(mockGetAllAsync).toHaveBeenCalledWith(
-        expect.stringContaining('FROM customers WHERE imei = ? ORDER BY id DESC'),
+        expect.stringContaining('FROM repairs r'),
         ['352099001761481']
       );
-      expect(history).toEqual(mockVisits);
+      expect(mockGetAllAsync).toHaveBeenCalledWith(
+        expect.stringContaining('FROM enquiries e'),
+        ['352099001761481']
+      );
+      expect(history).toEqual([...mockRepairs, ...mockEnquiries]);
     });
 
     it('returns empty array when imei is blank', async () => {

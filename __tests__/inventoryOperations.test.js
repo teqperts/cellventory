@@ -26,9 +26,11 @@ describe('Inventory & Sales Helper Actions', () => {
   describe('recordSale()', () => {
     it('records a sale and decrements item stock', async () => {
       mockRunAsync
+        .mockResolvedValueOnce({ lastInsertRowId: 2, changes: 1 }) // insert into customers
         .mockResolvedValueOnce({ lastInsertRowId: 10, changes: 1 }) // insert into sales
         .mockResolvedValueOnce({ changes: 1 }); // update items decrement
       mockGetFirstAsync
+        .mockResolvedValueOnce(null) // customer phone lookup
         .mockResolvedValueOnce({ id: 5, name: 'AirPods Pro', quantity: 10 })
         .mockResolvedValueOnce({ id: 5, name: 'AirPods Pro', quantity: 9 });
 
@@ -72,10 +74,10 @@ describe('Inventory & Sales Helper Actions', () => {
       mockGetFirstAsync
         .mockResolvedValueOnce({
           id: 12,
-          purpose: 'Enquiry',
-          status: 'Enquiry',
-          name: 'Riya Shah',
-          phone: '9876543210',
+          status: 'Open',
+          customer_name: 'Riya Shah',
+          customer_phone: '9876543210',
+          customer_id: 25,
         })
         .mockResolvedValueOnce({ id: 5, name: 'Case', quantity: 10 })
         .mockResolvedValueOnce({ id: 5, name: 'Case', quantity: 9 });
@@ -87,22 +89,22 @@ describe('Inventory & Sales Helper Actions', () => {
         sold_price: 400,
         customer_name: 'Riya Shah',
         customer_phone: '9876543210',
-        customer_id: 12,
-        convert_inquiry_id: 12,
+        enquiry_id: 12,
       });
 
       expect(mockWithTransactionAsync).toHaveBeenCalled();
       expect(mockRunAsync).toHaveBeenCalledWith(
         expect.stringContaining('INSERT INTO sales'),
-        expect.arrayContaining([12])
+        expect.arrayContaining([5, 25, 12, 'Case'])
       );
       expect(mockRunAsync).toHaveBeenCalledWith(
-        expect.stringContaining("SET name = ?, phone = ?, purpose = 'Purchase', status = 'Converted'"),
-        expect.arrayContaining(['Riya Shah', '9876543210', expect.any(String), 12])
+        expect.stringContaining("status = 'Converted'"),
+        expect.arrayContaining([25, 'Riya Shah', '9876543210', expect.any(String), 12])
       );
-      expect(result.sale.customer_id).toBe(12);
+      expect(result.sale.customer_id).toBe(25);
+      expect(result.sale.enquiry_id).toBe(12);
       expect(mockGetFirstAsync).toHaveBeenCalledWith(
-        'SELECT * FROM customers WHERE id = ?',
+        'SELECT * FROM enquiries WHERE id = ?',
         [12]
       );
     });

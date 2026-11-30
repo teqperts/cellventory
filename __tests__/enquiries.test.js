@@ -1,7 +1,7 @@
 import { isUnconvertedEnquiry, partitionCustomerRecords } from '../utils/enquiries';
 
 describe('enquiry lifecycle classification', () => {
-  it('keeps inquiry and enquiry records out of the customer directory until converted', () => {
+  it('keeps open enquiry records and excludes closed or converted enquiries', () => {
     const records = [
       { id: 1, purpose: 'Enquiry', status: 'Enquiry' },
       { id: 2, purpose: 'Inquiry / Quotation', status: 'Closed' },
@@ -12,14 +12,16 @@ describe('enquiry lifecycle classification', () => {
     ];
 
     expect(partitionCustomerRecords(records)).toEqual({
-      enquiries: [records[0], records[1], records[5]],
-      customers: [records[2], records[3], records[4]],
+      enquiries: [records[0]],
+      customers: [records[1], records[2], records[3], records[4], records[5]],
     });
   });
 
-  it('recognizes enquiries by status even when purpose is absent', () => {
-    expect(isUnconvertedEnquiry({ purpose: '', status: 'Inquiry' })).toBe(true);
-    expect(isUnconvertedEnquiry({ purpose: 'Repair', status: 'In Progress' })).toBe(false);
+  it('recognizes v2 enquiry rows as unconverted when Open and closed_at is empty', () => {
+    expect(isUnconvertedEnquiry({ status: 'Open', closed_at: null })).toBe(true);
+    expect(isUnconvertedEnquiry({ status: 'Follow-up', closed_at: '' })).toBe(true);
+    expect(isUnconvertedEnquiry({ status: 'Converted', closed_at: '2026-11-30T10:00:00Z' })).toBe(false);
+    expect(isUnconvertedEnquiry({ status: 'Closed', closed_at: '' })).toBe(false);
   });
 
   it('excludes records whose purpose was converted to Repair or Purchase even if status is stale', () => {

@@ -22,9 +22,9 @@ import { borderRadius, colors, shadows } from '../constants/theme';
 import {
   getAllCustomers,
   getAllRepairs,
+  getOpenEnquiries,
   updateRepairStatus,
 } from '../database/Helper';
-import { partitionCustomerRecords } from '../utils/enquiries';
 import { formatIMEI } from '../utils/imei';
 
 const FILTER_CHIPS = [
@@ -50,12 +50,13 @@ export default function CustomersScreen() {
   const loadData = async () => {
     try {
       setLoading(true);
-      const [allCusts, allReps] = await Promise.all([
+      const [allCusts, allReps, openEnqs] = await Promise.all([
         getAllCustomers(),
         getAllRepairs(),
+        getOpenEnquiries(),
       ]);
-      const { customers: directoryRecords, enquiries } = partitionCustomerRecords(allCusts || []);
-      setUnconvertedEnquiryCount(enquiries.length);
+      const directoryRecords = allCusts || [];
+      setUnconvertedEnquiryCount((openEnqs || []).length);
 
       const today = new Date().toISOString().split('T')[0];
 

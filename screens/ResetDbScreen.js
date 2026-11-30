@@ -14,7 +14,7 @@ export default function ResetDbScreen() {
   const [recordCount, setRecordCount] = useState(0);
   const navigation = useNavigation();
 
-  const knownTables = ['items', 'repair_jobs', 'vendors'];
+  const knownTables = ['items', 'customers', 'devices', 'enquiries', 'repairs', 'sales', 'inventory_movements'];
 
   useEffect(() => {
     getDatabase().then(setDb);

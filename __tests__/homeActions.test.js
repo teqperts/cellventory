@@ -43,7 +43,7 @@ describe('Home Screen Daily Operations & Next Actions', () => {
       const res = await dbHelper.getDeliveriesDueToday();
 
       expect(mockGetAllAsync).toHaveBeenCalledWith(
-        expect.stringContaining("WHERE purpose LIKE '%Repair%'")
+        expect.stringContaining('FROM repairs r')
       );
       expect(res).toEqual(mockDeliveries);
     });
@@ -51,7 +51,7 @@ describe('Home Screen Daily Operations & Next Actions', () => {
 
   describe('getNextActionSuggestions()', () => {
     it('aggregates pending inquiries, critical low stock, and overdue repairs', async () => {
-      const mockInquiries = [{ id: 10, name: 'Amit', purpose: 'Inquiry / Quotation' }];
+      const mockInquiries = [{ id: 10, customer_name: 'Amit', enquiry_type: 'Enquiry' }];
       const mockStock = [{ id: 5, name: 'Screen iPhone 13', quantity: 1 }];
       const mockOverdue = [{ id: 8, name: 'Sunil', delivery_date: '2026-11-19' }];
 
@@ -68,24 +68,24 @@ describe('Home Screen Daily Operations & Next Actions', () => {
     });
   });
 
-  describe('updateCustomerStatus()', () => {
-    it('updates customer status e.g. to "Delivered" and returns updated record', async () => {
-      const mockUpdated = { id: 7, name: 'Priya', status: 'Delivered' };
+  describe('updateRepairStatus()', () => {
+    it('updates repair status e.g. to "Delivered" and returns updated record', async () => {
+      const mockUpdated = { id: 7, customer_name: 'Priya', status: 'Delivered' };
       mockRunAsync.mockResolvedValueOnce({ changes: 1 });
       mockGetFirstAsync.mockResolvedValueOnce(mockUpdated);
 
-      const res = await dbHelper.updateCustomerStatus(7, 'Delivered');
+      const res = await dbHelper.updateRepairStatus(7, 'Delivered');
 
       expect(mockRunAsync).toHaveBeenCalledWith(
-        'UPDATE customers SET status = ? WHERE id = ?',
-        ['Delivered', 7]
+        'UPDATE repairs SET status = ?, updated_at = ? WHERE id = ?',
+        ['Delivered', expect.any(String), 7]
       );
       expect(res).toEqual(mockUpdated);
     });
 
-    it('throws error if customer ID is missing', async () => {
-      await expect(dbHelper.updateCustomerStatus(null, 'Delivered')).rejects.toThrow(
-        'Customer ID is required'
+    it('throws error if repair ID is missing', async () => {
+      await expect(dbHelper.updateRepairStatus(null, 'Delivered')).rejects.toThrow(
+        'Repair ID is required'
       );
     });
   });

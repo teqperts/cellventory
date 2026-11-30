@@ -24,7 +24,7 @@ import {
   getNextActionSuggestions,
   lookupIMEI,
   searchItems,
-  updateCustomerStatus,
+  updateRepairStatus,
 } from '../database/Helper';
 import { formatIMEI } from '../utils/imei';
 
@@ -200,7 +200,7 @@ export default function HomeScreen() {
           style: 'default',
           onPress: async () => {
             try {
-              await updateCustomerStatus(customer.id, 'Delivered');
+              await updateRepairStatus(customer.id, 'Delivered');
               await loadDashboardData();
               Alert.alert('✅ Device Delivered', `${customer.name}'s repair was marked Delivered.`);
             } catch (err) {

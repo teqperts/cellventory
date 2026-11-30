@@ -26,113 +26,64 @@ describe('Customer Management Business Logic & Database', () => {
   });
 
   describe('addCustomer()', () => {
-    it('successfully creates a customer when phone, purpose, and name are provided', async () => {
+    it('successfully creates a customer when phone and name are provided', async () => {
       mockRunAsync.mockResolvedValueOnce({ lastInsertRowId: 10, changes: 1 });
 
       const form = {
         phone: '9876543210',
-        purpose: 'Repair / Service',
         name: 'Amit Sharma',
-        device_model: 'iPhone 13',
-        imei: '352099001761481',
-        notes: 'Screen replacement',
+        email: 'amit@example.com',
+        notes: 'VIP customer',
       };
 
       const result = await dbHelper.addCustomer(form);
 
       expect(mockRunAsync).toHaveBeenCalledWith(
         expect.stringContaining('INSERT INTO customers'),
-        expect.arrayContaining(['9876543210', 'Repair / Service', 'Amit Sharma', 'iPhone 13', '352099001761481'])
+        expect.arrayContaining(['Amit Sharma', '9876543210', 'amit@example.com', 'VIP customer'])
       );
       expect(result.id).toBe(10);
       expect(result.phone).toBe('9876543210');
-      expect(result.purpose).toBe('Repair / Service');
       expect(result.name).toBe('Amit Sharma');
-      expect(result.imei).toBe('352099001761481');
     });
 
-    it('does not insert into repairs table when creating an inquiry', async () => {
-      mockRunAsync.mockResolvedValueOnce({ lastInsertRowId: 12, changes: 1 });
-
-      const form = {
-        phone: '9876543210',
-        purpose: 'Inquiry / Quotation',
-        name: 'Vikas Patel',
-        device_model: 'Samsung S22',
-        notes: 'Price quotation only',
-        estimated_cost: '3500',
-      };
-
-      const result = await dbHelper.addCustomer(form);
-
-      expect(mockRunAsync).toHaveBeenCalledTimes(1); // Only customer INSERT, no repair INSERT
-      expect(mockRunAsync).toHaveBeenCalledWith(
-        expect.stringContaining('INSERT INTO customers'),
-        expect.anything()
-      );
-      expect(result.id).toBe(12);
-      expect(result.repair_id).toBeNull();
-    });
-
-    it('throws an error if mobile number is missing for non-inquiry visit', async () => {
+    it('throws an error if mobile number is missing', async () => {
       await expect(
-        dbHelper.addCustomer({ phone: '', purpose: 'Repair / Service', name: 'John Doe' })
+        dbHelper.addCustomer({ phone: '', name: 'John Doe' })
       ).rejects.toThrow('Mobile number is required');
     });
 
-    it('throws an error if purpose of visit is missing', async () => {
+    it('throws an error if customer name is missing', async () => {
       await expect(
-        dbHelper.addCustomer({ phone: '9876543210', purpose: '', name: 'John Doe' })
-      ).rejects.toThrow('Purpose of visit is required');
-    });
-
-    it('throws an error if customer name is missing for non-inquiry visit', async () => {
-      await expect(
-        dbHelper.addCustomer({ phone: '9876543210', purpose: 'Purchase / Accessory', name: '   ' })
+        dbHelper.addCustomer({ phone: '9876543210', name: '   ' })
       ).rejects.toThrow('Customer name is required');
     });
+  });
 
-    it('successfully allows creating an inquiry with optional phone and name', async () => {
-      mockRunAsync.mockResolvedValueOnce({ lastInsertRowId: 15, changes: 1 });
+  describe('addEnquiry()', () => {
+    it('logs an enquiry into the enquiries table with customer_id = null and optional phone/name', async () => {
+      mockGetFirstAsync.mockResolvedValueOnce(null); // findOrCreateDevice lookup
+      mockRunAsync
+        .mockResolvedValueOnce({ lastInsertRowId: 3, changes: 1 }) // INSERT INTO devices
+        .mockResolvedValueOnce({ lastInsertRowId: 15, changes: 1 }); // INSERT INTO enquiries
 
-      const form = {
-        purpose: 'Inquiry / Quotation',
+      const result = await dbHelper.addEnquiry({
         imei: '862900030123457',
-        notes: 'Screen replacement cost estimate inquiry',
+        device_model: 'iPhone 13',
+        notes: 'Screen replacement cost estimate enquiry',
         estimated_cost: 1500,
-      };
-
-      const result = await dbHelper.addCustomer(form);
+      });
 
       expect(mockRunAsync).toHaveBeenCalledWith(
-        expect.stringContaining('INSERT INTO customers'),
-        expect.arrayContaining(['', 'Inquiry / Quotation', 'Walk-in Customer', '862900030123457'])
+        expect.stringContaining('INSERT INTO enquiries'),
+        expect.arrayContaining([null, 3, 'Walk-in Customer', '', 'iPhone 13', '862900030123457', 1500])
       );
       expect(result.id).toBe(15);
-      expect(result.name).toBe('Walk-in Customer');
-      expect(result.status).toBe('Inquiry');
+      expect(result.customer_id).toBeNull();
+      expect(result.device_id).toBe(3);
+      expect(result.customer_name).toBe('Walk-in Customer');
+      expect(result.status).toBe('Open');
       expect(result.estimated_cost).toBe(1500);
-    });
-
-    it('successfully allows creating an enquiry with purpose "Enquiry" and optional phone and name', async () => {
-      mockRunAsync.mockResolvedValueOnce({ lastInsertRowId: 18, changes: 1 });
-
-      const form = {
-        purpose: 'Enquiry',
-        imei: '862900030123457',
-        notes: 'Price query for screen repair',
-        estimated_cost: 2000,
-      };
-
-      const result = await dbHelper.addCustomer(form);
-
-      expect(mockRunAsync).toHaveBeenCalledWith(
-        expect.stringContaining('INSERT INTO customers'),
-        expect.arrayContaining(['', 'Enquiry', 'Walk-in Customer', '862900030123457'])
-      );
-      expect(result.id).toBe(18);
-      expect(result.name).toBe('Walk-in Customer');
-      expect(result.purpose).toBe('Enquiry');
     });
   });
 
@@ -163,32 +114,30 @@ describe('Customer Management Business Logic & Database', () => {
   });
 
   describe('updateCustomer()', () => {
-    it('updates customer record successfully with status, delivery_date and payments', async () => {
+    it('updates customer profile fields successfully', async () => {
       const updatedCustomer = {
         id: 5,
         phone: '9876543210',
-        purpose: 'Repair / Service',
         name: 'Rahul Verma Updated',
-        status: 'Ready for Delivery',
-        delivery_date: '2026-11-21',
-        estimated_cost: 2500,
-        advance_paid: 500,
+        alt_phone: '9998887776',
+        email: 'rahul@example.com',
+        address: 'Main Street',
+        notes: 'Regular customer',
       };
       mockGetFirstAsync.mockResolvedValueOnce(updatedCustomer);
 
       const result = await dbHelper.updateCustomer(5, {
         phone: '9876543210',
-        purpose: 'Repair / Service',
         name: 'Rahul Verma Updated',
-        status: 'Ready for Delivery',
-        delivery_date: '2026-11-21',
-        estimated_cost: 2500,
-        advance_paid: 500,
+        alt_phone: '9998887776',
+        email: 'rahul@example.com',
+        address: 'Main Street',
+        notes: 'Regular customer',
       });
 
       expect(mockRunAsync).toHaveBeenCalledWith(
         expect.stringContaining('UPDATE customers SET'),
-        expect.arrayContaining(['9876543210', 'Repair / Service', 'Rahul Verma Updated', 'Ready for Delivery', '2026-11-21', 2500, 500, 5])
+        expect.arrayContaining(['Rahul Verma Updated', '9876543210', '9998887776', 'rahul@example.com', 'Main Street', 'Regular customer', 5])
       );
       expect(result).toEqual(updatedCustomer);
     });
@@ -227,28 +176,24 @@ describe('Customer Management Business Logic & Database', () => {
     });
   });
 
-  describe('convertInquiryToRepair()', () => {
-    it('promotes an inquiry into an active repair with all details populated', async () => {
+  describe('convertEnquiryToRepair()', () => {
+    it('promotes an enquiry into an active repair linked by enquiry_id', async () => {
       mockRunAsync.mockResolvedValue({ changes: 1, lastInsertRowId: 101 });
-      mockGetAllAsync.mockResolvedValueOnce([]); // no existing repairs
-      mockGetFirstAsync.mockResolvedValueOnce({
-        id: 15,
-        name: 'Walk-in Customer',
-        phone: '9876543210',
-        purpose: 'Repair / Service',
-        status: 'converted',
-        device_model: 'iPhone 13',
-        imei: '862900030123457',
-        estimated_cost: 2500,
-        advance_paid: 500,
-      });
+      mockGetFirstAsync
+        .mockResolvedValueOnce(null) // findOrCreateCustomer lookup
+        .mockResolvedValueOnce(null) // findOrCreateDevice imei lookup
+        .mockResolvedValueOnce(null) // findOrCreateDevice customer+model lookup
+        .mockResolvedValueOnce({
+          id: 101,
+          name: 'Walk-in Customer',
+          phone: '9876543210',
+        });
 
-      const res = await dbHelper.convertInquiryToRepair(15, {
+      const res = await dbHelper.convertEnquiryToRepair(15, {
         name: 'Walk-in Customer',
         phone: '9876543210',
         device_model: 'iPhone 13',
         imei: '862900030123457',
-        purpose: 'Repair / Service',
         status: 'In Progress',
         estimated_cost: 2500,
         advance_paid: 500,
@@ -256,14 +201,17 @@ describe('Customer Management Business Logic & Database', () => {
       });
 
       expect(mockRunAsync).toHaveBeenCalledWith(
-        expect.stringContaining('UPDATE customers SET'),
-        expect.arrayContaining(['9876543210', 'Repair / Service', 'Walk-in Customer', 'iPhone 13', '862900030123457', 'converted', 2500, 500, 15])
+        expect.stringContaining('INSERT INTO repairs'),
+        expect.arrayContaining([101, 101, 15, 'iPhone 13', '862900030123457'])
+      );
+      expect(mockRunAsync).toHaveBeenCalledWith(
+        expect.stringContaining('UPDATE enquiries SET'),
+        expect.arrayContaining([101, 101, 'Walk-in Customer', '9876543210', 15])
       );
       expect(res.customer.name).toBe('Walk-in Customer');
-      expect(res.customer.purpose).toBe('Repair / Service');
-      expect(res.customer.status).toBe('converted');
       expect(res.repair.status).toBe('In Progress');
-      expect(res.closedCustomerId).toBe(15);
+      expect(res.repair.enquiry_id).toBe(15);
+      expect(res.closedEnquiryId).toBe(15);
     });
   });
 
@@ -279,19 +227,19 @@ describe('Customer Management Business Logic & Database', () => {
   });
 
   describe('searchCustomers()', () => {
-    it('searches by name, phone, purpose, or imei', async () => {
-      await dbHelper.searchCustomers('iPhone');
+    it('searches by name, phone, alt_phone, or email', async () => {
+      await dbHelper.searchCustomers('Amit');
       expect(mockGetAllAsync).toHaveBeenCalledWith(
-        expect.stringContaining('WHERE name LIKE ? OR phone LIKE ? OR device_model LIKE ? OR purpose LIKE ? OR imei LIKE ?'),
-        ['%iPhone%', '%iPhone%', '%iPhone%', '%iPhone%', '%iPhone%']
+        expect.stringContaining('WHERE name LIKE ? OR phone LIKE ? OR alt_phone LIKE ? OR email LIKE ?'),
+        ['%Amit%', '%Amit%', '%Amit%', '%Amit%']
       );
     });
 
-    it('finds customer by scanned 15-digit IMEI', async () => {
-      await dbHelper.searchCustomers('352099001761481');
-      expect(mockGetAllAsync).toHaveBeenCalledWith(
-        expect.stringContaining('imei LIKE ?'),
-        expect.arrayContaining(['%352099001761481%'])
+    it('finds device by scanned 15-digit IMEI via getDeviceByIMEI', async () => {
+      await dbHelper.getDeviceByIMEI('352099001761481');
+      expect(mockGetFirstAsync).toHaveBeenCalledWith(
+        expect.stringContaining('FROM devices d'),
+        ['352099001761481']
       );
     });
   });
