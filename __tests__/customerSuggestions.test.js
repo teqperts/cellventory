@@ -84,8 +84,8 @@ describe('Customer Phone Auto-Suggestions & Inquiry Conversion', () => {
       );
 
       expect(mockRunAsync).toHaveBeenCalledWith(
-        expect.stringContaining('UPDATE customers SET purpose = ?, notes = ? WHERE id = ?'),
-        expect.arrayContaining(['Repair / Service', 12])
+        expect.stringContaining('UPDATE customers SET purpose = ?, notes = ?, status = ?, closed_at = COALESCE(closed_at, ?) WHERE id = ?'),
+        expect.arrayContaining(['Repair / Service', 'In Progress', 12])
       );
       expect(result.purpose).toBe('Repair / Service');
     });
@@ -108,8 +108,8 @@ describe('Customer Phone Auto-Suggestions & Inquiry Conversion', () => {
       const result = await dbHelper.convertCustomerPurpose(14, 'Purchase / Accessory');
 
       expect(mockRunAsync).toHaveBeenCalledWith(
-        expect.stringContaining('UPDATE customers SET purpose = ?, notes = ? WHERE id = ?'),
-        expect.arrayContaining(['Purchase / Accessory', 14])
+        expect.stringContaining('UPDATE customers SET purpose = ?, notes = ?, status = ?, closed_at = COALESCE(closed_at, ?) WHERE id = ?'),
+        expect.arrayContaining(['Purchase / Accessory', 'Converted', 14])
       );
       expect(result.purpose).toBe('Purchase / Accessory');
     });

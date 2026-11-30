@@ -22,6 +22,7 @@ import { borderRadius, colors, shadows } from '../constants/theme';
 import { useShop } from '../context/ShopContext';
 import {
   addCustomer,
+  convertInquiryToRepair,
   findOrCreateCustomer,
   formatTokenNumber,
   getCustomerByIMEI,
@@ -340,25 +341,59 @@ export default function QuickCustomerEntryModal({
         if (onSuccess) onSuccess(created);
       } else if (actionType === 'Repair') {
         const dev = repairDevice.trim() || enquiryDevice.trim() || matchedCustomer?.device_model || 'Device';
-        const created = await addCustomer({
-          phone: cleanPhoneDigits,
-          alt_phone: cleanAltPhoneDigits,
-          name: finalName,
-          purpose: 'Repair',
-          status: 'In Progress',
-          device_model: dev,
-          imei: cleanImeiDigits,
-          notes: repairIssue.trim(),
-          delivery_date: repairDeliveryDate.trim(),
-          estimated_cost: repairCost ? String(repairCost) : '0',
-          advance_paid: repairAdvance ? String(repairAdvance) : '0',
-          passcode: passcodeDisabled ? '' : passcode.trim(),
-          passcode_disabled: passcodeDisabled ? 1 : 0,
-          sim_returned: simReturned ? 1 : 0,
-          sd_returned: sdReturned ? 1 : 0,
-        });
+        let repairCustomer = sourceInquiryId ? initialCustomer : matchedCustomer;
+        if (!repairCustomer && cleanPhoneDigits) {
+          const matches = await searchCustomersByPhonePrefix(cleanPhoneDigits, 3);
+          repairCustomer =
+            matches.find((customer) => customer.phone === cleanPhoneDigits) || matches[0] || null;
+        }
+        const inquiryIdForRepair =
+          sourceInquiryId || (isUnconvertedEnquiry(repairCustomer) ? repairCustomer.id : null);
 
-        const tokenNum = formatTokenNumber(created.repair_id || created.id);
+        let created;
+        let repairIdForToken;
+        if (inquiryIdForRepair) {
+          const converted = await convertInquiryToRepair(inquiryIdForRepair, {
+            phone: cleanPhoneDigits || repairCustomer?.phone || '',
+            alt_phone: cleanAltPhoneDigits || repairCustomer?.alt_phone || '',
+            name: repairCustomer?.name || finalName,
+            purpose: 'Repair',
+            status: 'In Progress',
+            device_model: dev,
+            imei: cleanImeiDigits || repairCustomer?.imei || '',
+            notes: repairIssue.trim(),
+            delivery_date: repairDeliveryDate.trim(),
+            estimated_cost: repairCost ? String(repairCost) : '0',
+            advance_paid: repairAdvance ? String(repairAdvance) : '0',
+            passcode: passcodeDisabled ? '' : passcode.trim(),
+            passcode_disabled: passcodeDisabled ? 1 : 0,
+            sim_returned: simReturned ? 1 : 0,
+            sd_returned: sdReturned ? 1 : 0,
+          });
+          created = converted.customer;
+          repairIdForToken = converted.repair?.id || converted.customer?.id;
+        } else {
+          created = await addCustomer({
+            phone: cleanPhoneDigits,
+            alt_phone: cleanAltPhoneDigits,
+            name: finalName,
+            purpose: 'Repair',
+            status: 'In Progress',
+            device_model: dev,
+            imei: cleanImeiDigits,
+            notes: repairIssue.trim(),
+            delivery_date: repairDeliveryDate.trim(),
+            estimated_cost: repairCost ? String(repairCost) : '0',
+            advance_paid: repairAdvance ? String(repairAdvance) : '0',
+            passcode: passcodeDisabled ? '' : passcode.trim(),
+            passcode_disabled: passcodeDisabled ? 1 : 0,
+            sim_returned: simReturned ? 1 : 0,
+            sd_returned: sdReturned ? 1 : 0,
+          });
+          repairIdForToken = created.repair_id || created.id;
+        }
+
+        const tokenNum = formatTokenNumber(repairIdForToken);
         const rawContact = cleanPhoneDigits || cleanAltPhoneDigits;
         const contactTarget = rawContact && rawContact.length === 10 ? '91' + rawContact : rawContact;
 

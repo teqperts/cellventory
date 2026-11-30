@@ -102,7 +102,16 @@ export default function EditCustomerScreen({ route }) {
 
     setLoading(true);
     try {
-      const updated = await updateCustomer(initialCustomer.id, form);
+      const normalizedStatus =
+        !isAnInquiry && (form.status === 'Inquiry' || form.status === 'Enquiry')
+          ? form.purpose.toLowerCase().includes('purchase')
+            ? 'Converted'
+            : 'In Progress'
+          : form.status;
+      const updated = await updateCustomer(initialCustomer.id, {
+        ...form,
+        status: normalizedStatus,
+      });
       Alert.alert('✅ Changes Saved', 'Customer profile updated successfully.', [
         {
           text: 'OK',

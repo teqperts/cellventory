@@ -1284,6 +1284,12 @@ export async function updateCustomer(id, form) {
     advance_paid !== undefined && advance_paid !== '' && !isNaN(advance_paid)
       ? parseFloat(advance_paid)
       : 0;
+  const rawStatusLower = String(status || '').trim().toLowerCase();
+  const normalizedStatus = !isAnInquiry && (rawStatusLower === 'inquiry' || rawStatusLower === 'enquiry')
+    ? (purpose || '').toLowerCase().includes('purchase')
+      ? 'Converted'
+      : 'In Progress'
+    : (status || 'In Progress').trim();
 
   const db = await getDatabase();
   await db.runAsync(
@@ -1311,7 +1317,7 @@ export async function updateCustomer(id, form) {
       (email || '').trim(),
       (address || '').trim(),
       (notes || '').trim(),
-      (status || 'In Progress').trim(),
+      normalizedStatus,
       (delivery_date || '').trim(),
       parsedCost,
       parsedAdvance,
@@ -1388,11 +1394,24 @@ export async function convertCustomerPurpose(id, newPurpose, appendNote = '') {
   }`;
   const updatedNotes = (currentNotes + conversionLog).trim();
 
+  const cleanNewPurpose = newPurpose.trim();
+  const lowerNewPurpose = cleanNewPurpose.toLowerCase();
+  const isTargetEnquiry = lowerNewPurpose.includes('inquiry') || lowerNewPurpose.includes('enquiry');
+
   const db = await getDatabase();
-  await db.runAsync(
-    `UPDATE customers SET purpose = ?, notes = ? WHERE id = ?`,
-    [newPurpose.trim(), updatedNotes, id]
-  );
+  if (isTargetEnquiry) {
+    await db.runAsync(
+      `UPDATE customers SET purpose = ?, notes = ? WHERE id = ?`,
+      [cleanNewPurpose, updatedNotes, id]
+    );
+  } else {
+    const nextStatus = lowerNewPurpose.includes('purchase') ? 'Converted' : 'In Progress';
+    const closedAt = new Date().toISOString();
+    await db.runAsync(
+      `UPDATE customers SET purpose = ?, notes = ?, status = ?, closed_at = COALESCE(closed_at, ?) WHERE id = ?`,
+      [cleanNewPurpose, updatedNotes, nextStatus, closedAt, id]
+    );
+  }
 
   return await getCustomerById(id);
 }

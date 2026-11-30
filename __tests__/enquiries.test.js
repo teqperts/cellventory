@@ -21,4 +21,10 @@ describe('enquiry lifecycle classification', () => {
     expect(isUnconvertedEnquiry({ purpose: '', status: 'Inquiry' })).toBe(true);
     expect(isUnconvertedEnquiry({ purpose: 'Repair', status: 'In Progress' })).toBe(false);
   });
+
+  it('excludes records whose purpose was converted to Repair or Purchase even if status is stale', () => {
+    expect(isUnconvertedEnquiry({ purpose: 'Repair', status: 'Enquiry' })).toBe(false);
+    expect(isUnconvertedEnquiry({ purpose: 'Purchase', status: 'Inquiry' })).toBe(false);
+    expect(isUnconvertedEnquiry({ purpose: 'Repair / Service', status: 'Enquiry' })).toBe(false);
+  });
 });

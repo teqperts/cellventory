@@ -7,7 +7,10 @@ export function isUnconvertedEnquiry(record) {
   if (!record) return false;
 
   const status = String(record.status || '').toLowerCase();
-  const isEnquiry = isEnquiryPurpose(record.purpose) || status === 'inquiry' || status === 'enquiry';
+  const hasPurpose = Boolean(String(record.purpose || '').trim());
+  const isEnquiry = hasPurpose
+    ? isEnquiryPurpose(record.purpose)
+    : status === 'inquiry' || status === 'enquiry';
   const hasRepairConversion = Number(record.converted_repair_id) > 0;
 
   return isEnquiry && !hasRepairConversion;
