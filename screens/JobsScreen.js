@@ -6,16 +6,18 @@ import {
   Alert,
   FlatList,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 
+import EmptyState from '../components/EmptyState';
+import FilterChipBar from '../components/FilterChipBar';
 import IMEIScannerModal from '../components/IMEIScannerModal';
-import { borderRadius, colors, shadows } from '../constants/theme';
+import SearchBar from '../components/SearchBar';
+import StatusBadge from '../components/StatusBadge';
+import { borderRadius, colors, layout, shadows } from '../constants/theme';
 import { formatTokenNumber, getAllCustomers, getAllRepairs } from '../database/Helper';
 import { formatIMEI } from '../utils/imei';
 import { buildRepairJobs, filterRepairJobs } from '../utils/repairJobs';
@@ -85,13 +87,13 @@ export default function JobsScreen() {
   };
 
   const renderJob = ({ item }) => {
-    const statusStyle = item.isOverdue
-      ? styles.statusOverdue
+    const statusTone = item.isOverdue
+      ? 'danger'
       : item.isDelivered
-      ? styles.statusDelivered
+      ? 'neutral'
       : item.isReady
-      ? styles.statusReady
-      : styles.statusInProgress;
+      ? 'success'
+      : 'warning';
 
     return (
       <TouchableOpacity
@@ -112,11 +114,7 @@ export default function JobsScreen() {
               <Text style={styles.tokenNumber}>{formatTokenNumber(item.id)}</Text>
             </View>
           </View>
-          <View style={[styles.statusBadge, statusStyle]}>
-            <Text style={styles.statusText}>
-              {item.isOverdue ? 'Overdue' : item.status}
-            </Text>
-          </View>
+          <StatusBadge label={item.isOverdue ? 'Overdue' : item.status} tone={statusTone} />
         </View>
 
         {item.issue ? (
@@ -163,25 +161,14 @@ export default function JobsScreen() {
 
   return (
     <View style={styles.container}>
-      <View style={styles.searchBar}>
-        <Feather name="search" size={16} color={colors.textMuted} />
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Search device, issue, IMEI, token..."
-          placeholderTextColor={colors.textMuted}
-          value={search}
-          onChangeText={setSearch}
-          autoCorrect={false}
-          clearButtonMode="while-editing"
-        />
-        <TouchableOpacity
-          style={styles.scanButton}
-          onPress={() => setScannerVisible(true)}
-          accessibilityLabel="Scan repair job IMEI"
-        >
-          <Feather name="camera" size={16} color={colors.primary} />
-        </TouchableOpacity>
-      </View>
+      <SearchBar
+        value={search}
+        onChangeText={setSearch}
+        placeholder="Search device, issue, IMEI, token..."
+        onScanPress={() => setScannerVisible(true)}
+        scanAccessibilityLabel="Scan repair job IMEI"
+        containerStyle={styles.searchBar}
+      />
 
       <View style={styles.rangeRow}>
         <Text style={styles.resultCount}>
@@ -201,32 +188,15 @@ export default function JobsScreen() {
         )}
       </View>
 
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.filterList}
-      >
-        {JOB_FILTERS.map((filter) => {
-          const selected = activeFilter === filter.id;
-          return (
-            <TouchableOpacity
-              key={filter.id}
-              style={[styles.filterChip, selected && styles.filterChipSelected]}
-              onPress={() => setActiveFilter(filter.id)}
-              activeOpacity={0.75}
-            >
-              <Text style={[styles.filterText, selected && styles.filterTextSelected]}>
-                {filter.label}
-              </Text>
-              <View style={[styles.filterCount, selected && styles.filterCountSelected]}>
-                <Text style={[styles.filterCountText, selected && styles.filterCountTextSelected]}>
-                  {getFilterCount(filter.id)}
-                </Text>
-              </View>
-            </TouchableOpacity>
-          );
-        })}
-      </ScrollView>
+      <FilterChipBar
+        filters={JOB_FILTERS.map((filter) => ({
+          id: filter.id,
+          label: filter.label,
+          count: getFilterCount(filter.id),
+        }))}
+        activeId={activeFilter}
+        onSelect={setActiveFilter}
+      />
 
       {loading ? (
         <View style={styles.centered}>
@@ -243,15 +213,15 @@ export default function JobsScreen() {
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />
           }
           ListEmptyComponent={
-            <View style={styles.emptyState}>
-              <Feather name="tool" size={42} color={colors.textMuted} />
-              <Text style={styles.emptyTitle}>No repair jobs found</Text>
-              <Text style={styles.emptyText}>
-                {search || activeFilter !== 'all'
+            <EmptyState
+              icon="tool"
+              title="No repair jobs found"
+              subtitle={
+                search || activeFilter !== 'all'
                   ? 'Try another search or filter.'
-                  : 'Repair jobs will appear here when they are created.'}
-              </Text>
-            </View>
+                  : 'Repair jobs will appear here when they are created.'
+              }
+            />
           }
         />
       )}
@@ -271,28 +241,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   searchBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-    marginHorizontal: 14,
+    marginHorizontal: layout.screenPaddingH,
     marginTop: 12,
     marginBottom: 8,
-    paddingHorizontal: 12,
-    height: 46,
-    backgroundColor: colors.surface,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    ...shadows.card,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 14,
-    color: colors.textPrimary,
-    paddingVertical: 0,
-  },
-  scanButton: {
-    padding: 6,
   },
   rangeRow: {
     flexDirection: 'row',
@@ -322,62 +273,14 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
-  filterList: {
-    paddingHorizontal: 14,
-    paddingBottom: 10,
-    gap: 8,
-  },
-  filterChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 7,
-    paddingHorizontal: 11,
-    borderRadius: borderRadius.full,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  filterChipSelected: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  filterText: {
-    color: colors.textSecondary,
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  filterTextSelected: {
-    color: colors.textInverse,
-  },
-  filterCount: {
-    minWidth: 19,
-    height: 19,
-    marginLeft: 6,
-    paddingHorizontal: 4,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: borderRadius.full,
-    backgroundColor: colors.surfaceSubtle,
-  },
-  filterCountSelected: {
-    backgroundColor: 'rgba(15, 19, 26, 0.16)',
-  },
-  filterCountText: {
-    color: colors.textSecondary,
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  filterCountTextSelected: {
-    color: colors.textInverse,
-  },
   listContent: {
-    paddingHorizontal: 14,
+    paddingHorizontal: layout.screenPaddingH,
     paddingBottom: 24,
     flexGrow: 1,
   },
   jobCard: {
-    marginBottom: 12,
-    padding: 14,
+    marginBottom: layout.cardGap,
+    padding: layout.cardPadding,
     backgroundColor: colors.surface,
     borderRadius: borderRadius.lg,
     borderWidth: 1,
@@ -416,28 +319,6 @@ const styles = StyleSheet.create({
     marginTop: 2,
     fontSize: 11,
     color: colors.textSecondary,
-  },
-  statusBadge: {
-    paddingVertical: 5,
-    paddingHorizontal: 8,
-    borderRadius: borderRadius.full,
-  },
-  statusInProgress: {
-    backgroundColor: colors.lowStockBg,
-  },
-  statusReady: {
-    backgroundColor: colors.inStockBg,
-  },
-  statusDelivered: {
-    backgroundColor: colors.surfaceSubtle,
-  },
-  statusOverdue: {
-    backgroundColor: colors.outOfStockBg,
-  },
-  statusText: {
-    color: colors.textPrimary,
-    fontSize: 10,
-    fontWeight: '700',
   },
   issueText: {
     marginTop: 10,
@@ -491,24 +372,5 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  emptyState: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 30,
-  },
-  emptyTitle: {
-    marginTop: 12,
-    fontSize: 16,
-    fontWeight: '800',
-    color: colors.textPrimary,
-  },
-  emptyText: {
-    marginTop: 5,
-    textAlign: 'center',
-    color: colors.textSecondary,
-    fontSize: 13,
-    lineHeight: 18,
   },
 });

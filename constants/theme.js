@@ -65,8 +65,16 @@ export const borderRadius = {
   full: 9999,
 };
 
+export const layout = {
+  screenPaddingH: 16,
+  cardGap: 10,
+  cardPadding: 14,
+  searchBarHeight: 46,
+};
+
 export default {
   colors,
   shadows,
   borderRadius,
+  layout,
 };

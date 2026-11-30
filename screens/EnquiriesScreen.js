@@ -8,13 +8,15 @@ import {
   RefreshControl,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 
 import CustomerModal from '../components/CustomerModal';
-import { borderRadius, colors, shadows } from '../constants/theme';
+import EmptyState from '../components/EmptyState';
+import SearchBar from '../components/SearchBar';
+import StatusBadge from '../components/StatusBadge';
+import { borderRadius, colors, layout, shadows } from '../constants/theme';
 import { getOpenEnquiries } from '../database/Helper';
 
 export default function EnquiriesScreen() {
@@ -82,9 +84,7 @@ export default function EnquiriesScreen() {
               {item.customer_phone || item.phone || 'No phone number'}
             </Text>
           </View>
-          <View style={styles.badge}>
-            <Text style={styles.badgeText}>Enquiry</Text>
-          </View>
+          <StatusBadge label="Enquiry" tone="warning" />
         </View>
         {item.device_model ? (
           <Text style={styles.device} numberOfLines={1}>
@@ -134,18 +134,12 @@ export default function EnquiriesScreen() {
         </View>
       </View>
 
-      <View style={styles.searchBar}>
-        <Feather name="search" size={16} color={colors.textMuted} />
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Search name, phone, device, or notes..."
-          placeholderTextColor={colors.textMuted}
-          value={search}
-          onChangeText={setSearch}
-          clearButtonMode="while-editing"
-          autoCorrect={false}
-        />
-      </View>
+      <SearchBar
+        value={search}
+        onChangeText={setSearch}
+        placeholder="Search name, phone, device, or notes..."
+        containerStyle={styles.searchBar}
+      />
 
       {loading ? (
         <View style={styles.centered}>
@@ -169,17 +163,16 @@ export default function EnquiriesScreen() {
             />
           }
           ListEmptyComponent={
-            <View style={styles.empty}>
-              <Feather name="check-circle" size={42} color={colors.inStock} />
-              <Text style={styles.emptyTitle}>
-                {search ? 'No matching enquiries' : 'No unconverted enquiries'}
-              </Text>
-              <Text style={styles.emptyText}>
-                {search
+            <EmptyState
+              icon="check-circle"
+              iconColor={colors.inStock}
+              title={search ? 'No matching enquiries' : 'No unconverted enquiries'}
+              subtitle={
+                search
                   ? 'Try another search.'
-                  : 'New enquiries will stay here until they become a repair or purchase.'}
-              </Text>
-            </View>
+                  : 'New enquiries will stay here until they become a repair or purchase.'
+              }
+            />
           }
         />
       )}
@@ -237,33 +230,17 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   searchBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-    marginHorizontal: 14,
+    marginHorizontal: layout.screenPaddingH,
     marginTop: 4,
     marginBottom: 10,
-    paddingHorizontal: 12,
-    height: 46,
-    backgroundColor: colors.surface,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    ...shadows.card,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 14,
-    color: colors.textPrimary,
-    paddingVertical: 0,
   },
   listContent: {
-    paddingHorizontal: 14,
+    paddingHorizontal: layout.screenPaddingH,
     paddingBottom: 24,
     flexGrow: 1,
   },
   card: {
-    marginBottom: 12,
+    marginBottom: layout.cardGap,
     backgroundColor: colors.surface,
     borderRadius: borderRadius.lg,
     borderWidth: 1,
@@ -298,17 +275,6 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontSize: 11,
     marginTop: 2,
-  },
-  badge: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: borderRadius.full,
-    backgroundColor: colors.lowStockBg,
-  },
-  badgeText: {
-    color: colors.lowStock,
-    fontSize: 10,
-    fontWeight: '700',
   },
   device: {
     color: colors.textPrimary,
@@ -364,24 +330,5 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  empty: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 30,
-  },
-  emptyTitle: {
-    color: colors.textPrimary,
-    fontSize: 16,
-    fontWeight: '800',
-    marginTop: 12,
-  },
-  emptyText: {
-    color: colors.textSecondary,
-    fontSize: 13,
-    lineHeight: 18,
-    marginTop: 5,
-    textAlign: 'center',
   },
 });

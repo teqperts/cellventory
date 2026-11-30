@@ -9,14 +9,15 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 
+import EmptyState from '../components/EmptyState';
 import IMEIScannerModal from '../components/IMEIScannerModal';
 import CustomerModal from '../components/CustomerModal';
-import { borderRadius, colors, shadows } from '../constants/theme';
+import SearchBar from '../components/SearchBar';
+import { borderRadius, colors, layout, shadows } from '../constants/theme';
 import { useShop } from '../context/ShopContext';
 import {
   getDeliveriesDueToday,
@@ -280,33 +281,14 @@ export default function HomeScreen() {
     <View style={styles.container}>
       {/* Top Search Bar & Persistent Controls */}
       <View style={styles.topContainer}>
-        <View style={styles.searchBar}>
-          <Feather name="search" size={18} color={colors.textMuted} style={styles.searchIcon} />
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Search inventory items, models..."
-            placeholderTextColor={colors.textMuted}
-            value={query}
-            onChangeText={handleInputChange}
-            autoCorrect={false}
-          />
-          {query.length > 0 && (
-            <TouchableOpacity
-              onPress={() => handleInputChange('')}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              style={{ marginRight: 6 }}
-            >
-              <Feather name="x-circle" size={18} color={colors.textMuted} />
-            </TouchableOpacity>
-          )}
-          <TouchableOpacity
-            style={styles.scanSearchBtn}
-            onPress={() => setScannerVisible(true)}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          >
-            <Feather name="camera" size={18} color={colors.primary} />
-          </TouchableOpacity>
-        </View>
+        <SearchBar
+          value={query}
+          onChangeText={handleInputChange}
+          placeholder="Search inventory items, models..."
+          onScanPress={() => setScannerVisible(true)}
+          scanAccessibilityLabel="Scan Barcode or IMEI"
+          containerStyle={styles.searchBar}
+        />
 
         {query.trim().length > 0 && (
           <Text style={styles.resultCount}>
@@ -326,13 +308,11 @@ export default function HomeScreen() {
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.listContent}
           ListEmptyComponent={
-            <View style={styles.emptyContainer}>
-              <Feather name="search" size={36} color={colors.textMuted} style={{ marginBottom: 8 }} />
-              <Text style={styles.emptyTitle}>No Matching Items</Text>
-              <Text style={styles.emptySubtitle}>
-                Try searching with different keywords, brand name, or part model.
-              </Text>
-            </View>
+            <EmptyState
+              icon="search"
+              title="No Matching Items"
+              subtitle="Try searching with different keywords, brand name, or part model."
+            />
           }
         />
       ) : (
@@ -716,46 +696,25 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   topContainer: {
-    paddingHorizontal: 16,
-    paddingTop: 16,
+    paddingHorizontal: layout.screenPaddingH,
+    paddingTop: 12,
     paddingBottom: 4,
     backgroundColor: colors.background,
   },
   scrollContent: {
-    paddingHorizontal: 16,
+    paddingHorizontal: layout.screenPaddingH,
     paddingTop: 8,
     paddingBottom: 88,
   },
   listContent: {
-    paddingHorizontal: 16,
+    paddingHorizontal: layout.screenPaddingH,
     paddingTop: 8,
     paddingBottom: 88,
     backgroundColor: colors.background,
     minHeight: '100%',
   },
   searchBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.surface,
-    borderRadius: borderRadius.md,
-    paddingHorizontal: 14,
-    height: 48,
-    borderWidth: 1,
-    borderColor: colors.border,
     marginBottom: 10,
-    ...shadows.card,
-  },
-  searchIcon: {
-    marginRight: 10,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 15,
-    color: colors.textPrimary,
-  },
-  scanSearchBtn: {
-    padding: 6,
-    marginLeft: 2,
   },
   resultCount: {
     fontSize: 13,
@@ -1161,23 +1120,5 @@ const styles = StyleSheet.create({
   metaText: {
     fontSize: 13,
     color: colors.textSecondary,
-  },
-  emptyContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 40,
-    paddingHorizontal: 20,
-  },
-  emptyTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: colors.textPrimary,
-    marginBottom: 4,
-  },
-  emptySubtitle: {
-    fontSize: 13,
-    color: colors.textSecondary,
-    textAlign: 'center',
-    lineHeight: 18,
   },
 });

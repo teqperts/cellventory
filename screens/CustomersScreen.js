@@ -8,17 +8,19 @@ import {
   FlatList,
   Linking,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 
+import EmptyState from '../components/EmptyState';
+import FilterChipBar from '../components/FilterChipBar';
 import IMEIScannerModal from '../components/IMEIScannerModal';
 import CustomerModal from '../components/CustomerModal';
-import { borderRadius, colors, shadows } from '../constants/theme';
+import SearchBar from '../components/SearchBar';
+import StatusBadge from '../components/StatusBadge';
+import { borderRadius, colors, layout, shadows } from '../constants/theme';
 import {
   getAllCustomers,
   getAllRepairs,
@@ -34,6 +36,14 @@ const FILTER_CHIPS = [
   { id: 'overdue', label: '⚠️ Overdue' },
   { id: 'khata_due', label: '💰 Khata Due' },
 ];
+
+const STATUS_TONE_MAP = {
+  in_progress: 'warning',
+  ready: 'success',
+  overdue: 'danger',
+  inquiry: 'warning',
+  settled: 'neutral',
+};
 
 export default function CustomersScreen() {
   const [customers, setCustomers] = useState([]);
@@ -376,11 +386,10 @@ export default function CustomersScreen() {
           </View>
 
           {/* Status Badge */}
-          <View style={[styles.statusBadge, styles[`badge_${item.statusStyle}`]]}>
-            <Text style={[styles.statusBadgeText, styles[`badgeText_${item.statusStyle}`]]}>
-              {item.statusLabel}
-            </Text>
-          </View>
+          <StatusBadge
+            label={item.statusLabel}
+            tone={STATUS_TONE_MAP[item.statusStyle] || 'neutral'}
+          />
         </View>
 
         {/* Middle Section: Device, Issue & Due Summary */}
@@ -507,29 +516,14 @@ export default function CustomersScreen() {
   return (
     <View style={styles.container}>
       {/* Search Input Bar with Integrated Camera Scanner */}
-      <View style={styles.searchBarContainer}>
-        <Feather name="search" size={16} color={colors.textMuted} style={styles.searchIcon} />
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Search by name, phone, device, IMEI..."
-          placeholderTextColor={colors.textMuted}
-          value={search}
-          onChangeText={setSearch}
-          clearButtonMode="while-editing"
-        />
-        {search.length > 0 && (
-          <TouchableOpacity onPress={() => setSearch('')} style={styles.clearSearchBtn}>
-            <Feather name="x-circle" size={16} color={colors.textMuted} />
-          </TouchableOpacity>
-        )}
-        <TouchableOpacity
-          style={styles.scanBtn}
-          onPress={() => setScannerVisible(true)}
-          accessibilityLabel="Scan Barcode or IMEI"
-        >
-          <Feather name="camera" size={16} color={colors.primary} />
-        </TouchableOpacity>
-      </View>
+      <SearchBar
+        value={search}
+        onChangeText={setSearch}
+        placeholder="Search by name, phone, device, IMEI..."
+        onScanPress={() => setScannerVisible(true)}
+        scanAccessibilityLabel="Scan Barcode or IMEI"
+        containerStyle={styles.searchBarContainer}
+      />
 
       <TouchableOpacity
         style={styles.enquiriesLink}
@@ -552,45 +546,15 @@ export default function CustomersScreen() {
       </TouchableOpacity>
 
       {/* Horizontal Status Filter Chips */}
-      <View style={styles.filterWrapper}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterScroll}
-        >
-          {FILTER_CHIPS.map((chip) => {
-            const isSelected = activeFilter === chip.id;
-            const count = counts[chip.id] !== undefined ? counts[chip.id] : 0;
-            return (
-              <TouchableOpacity
-                key={chip.id}
-                style={[styles.filterChip, isSelected && styles.filterChipActive]}
-                onPress={() => setActiveFilter(chip.id)}
-                activeOpacity={0.7}
-              >
-                <Text style={[styles.filterText, isSelected && styles.filterTextActive]}>
-                  {chip.label}
-                </Text>
-                <View
-                  style={[
-                    styles.filterCountBadge,
-                    isSelected && styles.filterCountBadgeActive,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.filterCountText,
-                      isSelected && styles.filterCountTextActive,
-                    ]}
-                  >
-                    {count}
-                  </Text>
-                </View>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-      </View>
+      <FilterChipBar
+        filters={FILTER_CHIPS.map((chip) => ({
+          id: chip.id,
+          label: chip.label,
+          count: counts[chip.id] !== undefined ? counts[chip.id] : 0,
+        }))}
+        activeId={activeFilter}
+        onSelect={setActiveFilter}
+      />
 
       {/* Customer Directory List */}
       {loading && !refreshing ? (
@@ -608,17 +572,17 @@ export default function CustomersScreen() {
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />
           }
           ListEmptyComponent={
-            <View style={styles.emptyContainer}>
-              <Feather name="users" size={44} color={colors.textMuted} style={{ marginBottom: 10 }} />
-              <Text style={styles.emptyTitle}>No Customers Found</Text>
-              <Text style={styles.emptySubtitle}>
-                {search
+            <EmptyState
+              icon="users"
+              title="No Customers Found"
+              subtitle={
+                search
                   ? 'No records match your search query.'
                   : activeFilter !== 'all'
                   ? 'No customers match the selected filter.'
-                  : 'Tap "+" below to record your first customer or repair.'}
-              </Text>
-            </View>
+                  : 'Tap "+" below to record your first customer or repair.'
+              }
+            />
           }
         />
       )}
@@ -668,36 +632,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   searchBarContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.surface,
-    marginHorizontal: 16,
+    marginHorizontal: layout.screenPaddingH,
     marginTop: 12,
     marginBottom: 8,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: 12,
-    height: 46,
-    ...shadows.card,
-  },
-  searchIcon: {
-    marginRight: 8,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 14,
-    color: colors.textPrimary,
-    height: '100%',
-  },
-  clearSearchBtn: {
-    padding: 6,
-  },
-  scanBtn: {
-    padding: 8,
-    borderRadius: borderRadius.sm,
-    backgroundColor: colors.surfaceSubtle,
-    marginLeft: 6,
   },
   enquiriesLink: {
     flexDirection: 'row',
@@ -748,56 +685,8 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '800',
   },
-  filterWrapper: {
-    marginBottom: 10,
-  },
-  filterScroll: {
-    paddingHorizontal: 16,
-    gap: 8,
-    paddingVertical: 2,
-  },
-  filterChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.surface,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: borderRadius.full,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  filterChipActive: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  filterText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.textSecondary,
-    marginRight: 6,
-  },
-  filterTextActive: {
-    color: colors.textInverse,
-  },
-  filterCountBadge: {
-    backgroundColor: colors.surfaceSubtle,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: borderRadius.full,
-  },
-  filterCountBadgeActive: {
-    backgroundColor: 'rgba(15, 19, 26, 0.16)',
-  },
-  filterCountText: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: colors.textSecondary,
-  },
-  filterCountTextActive: {
-    color: colors.textInverse,
-  },
   listContent: {
-    paddingHorizontal: 16,
+    paddingHorizontal: layout.screenPaddingH,
     paddingBottom: 85,
   },
   card: {
@@ -862,51 +751,6 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontWeight: '500',
     marginTop: 1,
-  },
-  statusBadge: {
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: borderRadius.full,
-    borderWidth: 1,
-  },
-  statusBadgeText: {
-    fontSize: 10,
-    fontWeight: '800',
-  },
-  badge_in_progress: {
-    backgroundColor: colors.lowStockBg,
-    borderColor: colors.borderStrong,
-  },
-  badgeText_in_progress: {
-    color: colors.lowStock,
-  },
-  badge_ready: {
-    backgroundColor: colors.inStockBg,
-    borderColor: colors.borderStrong,
-  },
-  badgeText_ready: {
-    color: colors.inStock,
-  },
-  badge_overdue: {
-    backgroundColor: colors.outOfStockBg,
-    borderColor: colors.borderStrong,
-  },
-  badgeText_overdue: {
-    color: colors.outOfStock,
-  },
-  badge_inquiry: {
-    backgroundColor: colors.lowStockBg,
-    borderColor: colors.borderStrong,
-  },
-  badgeText_inquiry: {
-    color: colors.lowStock,
-  },
-  badge_settled: {
-    backgroundColor: colors.surfaceElevated,
-    borderColor: colors.border,
-  },
-  badgeText_settled: {
-    color: colors.textSecondary,
   },
   cardBody: {
     backgroundColor: colors.surfaceSubtle,

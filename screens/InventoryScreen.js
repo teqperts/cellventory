@@ -9,19 +9,20 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   TouchableWithoutFeedback,
   View,
 } from 'react-native';
 
+import FilterChipBar from '../components/FilterChipBar';
 import IMEIScannerModal from '../components/IMEIScannerModal';
 import InventoryItemCard from '../components/InventoryItemCard';
 import ItemModal from '../components/ItemModal';
 import CustomerModal from '../components/CustomerModal';
 import QuickRestockModal from '../components/QuickRestockModal';
 import QuickSaleModal from '../components/QuickSaleModal';
-import { borderRadius, colors, shadows } from '../constants/theme';
+import SearchBar from '../components/SearchBar';
+import { borderRadius, colors, layout, shadows } from '../constants/theme';
 import {
   adjustItemQuantity,
   computeFinancialSummary,
@@ -128,6 +129,24 @@ export default function InventoryScreen({ route }) {
     });
     return ['All', ...Array.from(brandsSet).sort()];
   }, [items]);
+
+  const categoryFilterItems = useMemo(
+    () =>
+      CATEGORY_FILTERS.map((filter) => {
+        let count = 0;
+        if (filter === 'All') {
+          count = items.length;
+        } else if (filter === 'Low Stock') {
+          count = items.filter((item) => item.quantity > 0 && item.quantity < 10).length;
+        } else if (filter === 'Out of Stock') {
+          count = items.filter((item) => item.quantity <= 0).length;
+        } else {
+          count = items.filter((item) => item.category === filter).length;
+        }
+        return { id: filter, label: filter, count };
+      }),
+    [items]
+  );
 
   const handleQuickAdjust = useCallback(
     async (id, delta) => {
@@ -352,27 +371,13 @@ export default function InventoryScreen({ route }) {
         </View>
 
         {/* Category & Status Filter Chips */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterBar}
-        >
-          {CATEGORY_FILTERS.map((filter) => {
-            const isSelected = activeCategory === filter;
-            return (
-              <TouchableOpacity
-                key={filter}
-                style={[styles.filterChip, isSelected && styles.filterChipActive]}
-                onPress={() => setActiveCategory(filter)}
-                activeOpacity={0.75}
-              >
-                <Text style={[styles.filterChipText, isSelected && styles.filterChipTextActive]}>
-                  {filter}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
+        <FilterChipBar
+          filters={categoryFilterItems}
+          activeId={activeCategory}
+          onSelect={setActiveCategory}
+          style={{ marginBottom: 0 }}
+          contentContainerStyle={{ paddingHorizontal: 0 }}
+        />
 
         {/* Counter + 1-Tap Brand & Sort Picker Controls */}
         <View style={styles.controlsRow}>
@@ -438,6 +443,7 @@ export default function InventoryScreen({ route }) {
     [
       summary,
       summaryExpanded,
+      categoryFilterItems,
       activeCategory,
       filteredItems.length,
       hasActiveFilters,
@@ -477,34 +483,14 @@ export default function InventoryScreen({ route }) {
     <View style={styles.container}>
       {/* Sticky Top Search & + Add Bar */}
       <View style={styles.stickyTopBar}>
-        <View style={styles.searchBox}>
-          <Feather name="search" size={17} color={colors.textMuted} style={styles.searchIcon} />
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Search name, brand, model, IMEI..."
-            placeholderTextColor={colors.textMuted}
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            autoCorrect={false}
-          />
-          {searchQuery.length > 0 && (
-            <TouchableOpacity
-              onPress={() => setSearchQuery('')}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              style={{ marginRight: 6 }}
-            >
-              <Feather name="x-circle" size={17} color={colors.textMuted} />
-            </TouchableOpacity>
-          )}
-          <TouchableOpacity
-            style={styles.scanBtn}
-            onPress={() => setScannerVisible(true)}
-            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-            accessibilityLabel="Scan Barcode or IMEI"
-          >
-            <Feather name="camera" size={16} color={colors.primary} />
-          </TouchableOpacity>
-        </View>
+        <SearchBar
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          placeholder="Search name, brand, model, IMEI..."
+          onScanPress={() => setScannerVisible(true)}
+          scanAccessibilityLabel="Scan Barcode or IMEI"
+          containerStyle={{ flex: 1 }}
+        />
 
         <TouchableOpacity
           style={styles.addTopBtn}
@@ -658,50 +644,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 14,
+    paddingHorizontal: layout.screenPaddingH,
     paddingTop: 10,
     paddingBottom: 10,
     backgroundColor: colors.background,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
-  searchBox: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.surface,
-    borderRadius: borderRadius.md,
-    paddingLeft: 11,
-    paddingRight: 6,
-    height: 42,
-    borderWidth: 1,
-    borderColor: colors.border,
-    ...shadows.card,
-  },
-  searchIcon: {
-    marginRight: 7,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 13.5,
-    color: colors.textPrimary,
-  },
-  scanBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: borderRadius.sm,
-    backgroundColor: colors.surfaceElevated,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   addTopBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
-    height: 42,
+    height: layout.searchBarHeight,
     paddingHorizontal: 12,
     borderRadius: borderRadius.md,
     backgroundColor: colors.primary,
@@ -713,7 +668,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   listContent: {
-    paddingHorizontal: 14,
+    paddingHorizontal: layout.screenPaddingH,
     paddingTop: 10,
     paddingBottom: 92,
   },
@@ -822,31 +777,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.textSecondary,
   },
-  filterBar: {
-    flexDirection: 'row',
-    paddingVertical: 2,
-    gap: 7,
-  },
-  filterChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: borderRadius.full,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  filterChipActive: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  filterChipText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.textSecondary,
-  },
-  filterChipTextActive: {
-    color: colors.textInverse,
-  },
   controlsRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -880,10 +810,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingVertical: 5,
-    paddingHorizontal: 9,
+    paddingVertical: 7,
+    paddingHorizontal: 11,
     backgroundColor: colors.surface,
-    borderRadius: borderRadius.sm,
+    borderRadius: borderRadius.full,
     borderWidth: 1,
     borderColor: colors.border,
     maxWidth: 145,
