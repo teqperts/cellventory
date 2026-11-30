@@ -15,10 +15,10 @@ import {
   View,
 } from 'react-native';
 
-import AddItemScreen from './AddItemScreen';
 import IMEIScannerModal from '../components/IMEIScannerModal';
 import InventoryItemCard from '../components/InventoryItemCard';
-import QuickCustomerEntryModal from '../components/QuickCustomerEntryModal';
+import ItemModal from '../components/ItemModal';
+import CustomerModal from '../components/CustomerModal';
 import QuickRestockModal from '../components/QuickRestockModal';
 import QuickSaleModal from '../components/QuickSaleModal';
 import { borderRadius, colors, shadows } from '../constants/theme';
@@ -614,15 +614,13 @@ export default function InventoryScreen({ route }) {
         onSuccess={loadData}
       />
 
-      {addItemModalVisible && (
-        <AddItemScreen
-          navigation={navigation}
-          isModal
-          initialValues={newItemInitialValues}
-          onClose={closeAddItemModal}
-          onSuccess={loadData}
-        />
-      )}
+      <ItemModal
+        visible={addItemModalVisible}
+        mode="create"
+        initialValues={newItemInitialValues}
+        onClose={closeAddItemModal}
+        onSuccess={loadData}
+      />
 
       {/* Barcode & IMEI Camera Scanner */}
       <IMEIScannerModal
@@ -632,7 +630,7 @@ export default function InventoryScreen({ route }) {
       />
 
       {/* Global Quick Customer / Device Entry Modal */}
-      <QuickCustomerEntryModal
+      <CustomerModal
         visible={quickEntryVisible}
         onClose={() => setQuickEntryVisible(false)}
         onSuccess={loadData}

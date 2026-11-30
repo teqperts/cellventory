@@ -13,12 +13,8 @@ import { ShopProvider } from './context/ShopContext';
 import { getDatabase } from './database/Helper';
 import TabNavigator from './navigation/TabNavigator';
 import AccessRequestScreen from './screens/AccessRequestScreen';
-import AddCustomerScreen from './screens/AddCustomerScreen';
-import AddItemScreen from './screens/AddItemScreen';
 import CustomerDetailsScreen from './screens/CustomerDetailsScreen';
 import EnquiriesWrapped from './screens/wrapped/EnquiriesWrapped';
-import EditCustomerScreen from './screens/EditCustomerScreen';
-import EditItemScreen from './screens/EditItemScreen';
 import ItemDetailsScreen from './screens/ItemDetailsScreen';
 import KeyAccessScreen from './screens/KeyAccessScreen';
 import RegistrationStatusScreen from './screens/RegistrationStatusScreen';
@@ -258,12 +254,8 @@ export default function App() {
         <Stack.Navigator screenOptions={{ headerShown: false }}>
           <Stack.Screen name="MainTabs" component={TabNavigator} options={{ animation: 'fade' }} />
           <Stack.Screen name="ItemDetailsScreen" component={ItemDetailsScreen} />
-          <Stack.Screen name="EditItemScreen" component={EditItemScreen} />
-          <Stack.Screen name="AddItemScreen" component={AddItemScreen} />
-          <Stack.Screen name="AddCustomerScreen" component={AddCustomerScreen} />
           <Stack.Screen name="CustomerDetailsScreen" component={CustomerDetailsScreen} />
           <Stack.Screen name="CustomerDetails" component={CustomerDetailsScreen} />
-          <Stack.Screen name="EditCustomerScreen" component={EditCustomerScreen} />
           <Stack.Screen name="EnquiriesScreen" component={EnquiriesWrapped} />
         </Stack.Navigator>
       </NavigationContainer>

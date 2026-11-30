@@ -44,7 +44,7 @@ jest.mock('@expo/vector-icons', () => ({
   Ionicons: 'Ionicons',
 }));
 
-import { buildJobSheetWhatsAppMessage } from '../components/QuickCustomerEntryModal';
+import { buildJobSheetWhatsAppMessage } from '../components/CustomerModal';
 import * as dbHelper from '../database/Helper';
 
 // Mock expo-sqlite

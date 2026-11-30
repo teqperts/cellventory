@@ -18,6 +18,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import AddDeviceModal from '../components/AddDeviceModal';
+import CustomerModal from '../components/CustomerModal';
 import { borderRadius, colors, shadows } from '../constants/theme';
 import { useShop } from '../context/ShopContext';
 import {
@@ -42,11 +43,8 @@ export default function CustomerDetailsScreen({ route }) {
   const [loadingRepairs, setLoadingRepairs] = useState(false);
   const [addDeviceVisible, setAddDeviceVisible] = useState(false);
 
-  // Edit Customer Modal state
-  const [editCustomerVisible, setEditCustomerVisible] = useState(false);
-  const [editName, setEditName] = useState(incomingParam?.name || '');
-  const [editPhone, setEditPhone] = useState(incomingParam?.phone || '');
-  const [savingCustomer, setSavingCustomer] = useState(false);
+  // Customer Modal state (Edit Profile / Convert Enquiry)
+  const [customerModalConfig, setCustomerModalConfig] = useState(null);
 
   const { shopName } = useShop();
   const navigation = useNavigation();
@@ -55,8 +53,6 @@ export default function CustomerDetailsScreen({ route }) {
   useEffect(() => {
     if (route.params?.customer) {
       setCustomer(route.params.customer);
-      setEditName(route.params.customer.name || '');
-      setEditPhone(route.params.customer.phone || '');
     }
   }, [route.params?.customer]);
 
@@ -74,8 +70,6 @@ export default function CustomerDetailsScreen({ route }) {
       ]);
       if (latestCust) {
         setCustomer(latestCust);
-        setEditName(latestCust.name || '');
-        setEditPhone(latestCust.phone || '');
       } else if (route.params?.customer) {
         setCustomer(route.params.customer);
       }
@@ -317,28 +311,6 @@ export default function CustomerDetailsScreen({ route }) {
     );
   };
 
-  const handleSaveCustomerProfile = async () => {
-    if (!editName.trim() || !editPhone.trim()) {
-      Alert.alert('Required', 'Name and Phone Number are required.');
-      return;
-    }
-    try {
-      setSavingCustomer(true);
-      await updateCustomer(customer.id, {
-        name: editName.trim(),
-        phone: editPhone.trim(),
-        purpose: customer.purpose || 'Repair / Service',
-      });
-      setCustomer((prev) => ({ ...prev, name: editName.trim(), phone: editPhone.trim() }));
-      setEditCustomerVisible(false);
-      Alert.alert('✅ Updated', 'Customer profile updated.');
-    } catch (err) {
-      Alert.alert('Error', err.message || 'Failed to update customer.');
-    } finally {
-      setSavingCustomer(false);
-    }
-  };
-
   const handleDeleteCustomer = () => {
     Alert.alert(
       'Delete Customer',
@@ -408,11 +380,12 @@ export default function CustomerDetailsScreen({ route }) {
               <View style={styles.nameRow}>
                 <Text style={styles.customerName}>{customer.name}</Text>
                 <TouchableOpacity
-                  onPress={() => {
-                    setEditName(customer.name);
-                    setEditPhone(customer.phone);
-                    setEditCustomerVisible(true);
-                  }}
+                  onPress={() =>
+                    setCustomerModalConfig({
+                      mode: 'edit',
+                      initialCustomer: customer,
+                    })
+                  }
                   hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
                   <Feather name="edit-2" size={15} color={colors.primary} style={{ marginLeft: 6 }} />
@@ -468,11 +441,12 @@ export default function CustomerDetailsScreen({ route }) {
             ) : (
               <TouchableOpacity
                 style={styles.addPhoneBtn}
-                onPress={() => {
-                  setEditName(customer.name);
-                  setEditPhone('');
-                  setEditCustomerVisible(true);
-                }}
+                onPress={() =>
+                  setCustomerModalConfig({
+                    mode: 'edit',
+                    initialCustomer: customer,
+                  })
+                }
                 activeOpacity={0.8}
               >
                 <Feather name="phone" size={14} color={colors.primary} style={{ marginRight: 6 }} />
@@ -770,22 +744,18 @@ export default function CustomerDetailsScreen({ route }) {
                               : repair.advance_paid ? String(repair.advance_paid) : customer.advance_paid ? String(customer.advance_paid) : '';
                           const delDate = repair.delivery_date || customer.delivery_date || '';
 
-                          navigation.navigate('AddCustomerScreen', {
-                            convertInquiryId: customer.id,
-                            customer,
-                            initialValues: {
-                              convertInquiryId: customer.id,
-                              phone: customer.phone || '',
-                              name: customer.name || '',
+                          setCustomerModalConfig({
+                            mode: 'create',
+                            initialAction: 'Repair',
+                            sourceInquiryId: customer.id,
+                            initialCustomer: {
+                              ...customer,
                               device_model: devModel,
                               imei: imeiVal,
                               notes: notesVal,
-                              email: customer.email || '',
-                              address: customer.address || '',
                               estimated_cost: finalEstCost,
                               advance_paid: rawAdvPaid,
                               delivery_date: delDate,
-                              purpose: 'Repair',
                             },
                           });
                         }}
@@ -864,11 +834,12 @@ export default function CustomerDetailsScreen({ route }) {
             <View style={styles.linkedCustomerHeader}>
               <Text style={styles.linkedCustomerTitle}>Linked Customer</Text>
               <TouchableOpacity
-                onPress={() => {
-                  setEditName(customer.name || '');
-                  setEditPhone(customer.phone || '');
-                  setEditCustomerVisible(true);
-                }}
+                onPress={() =>
+                  setCustomerModalConfig({
+                    mode: 'edit',
+                    initialCustomer: customer,
+                  })
+                }
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
                 <Feather name="edit-2" size={15} color={colors.primary} />
@@ -909,58 +880,22 @@ export default function CustomerDetailsScreen({ route }) {
         onSuccess={loadCustomerAndRepairs}
       />
 
-      {/* Edit Customer Profile Modal */}
-      <Modal
-        visible={editCustomerVisible}
-        animationType="fade"
-        transparent
-        onRequestClose={() => setEditCustomerVisible(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.editDialog}>
-            <Text style={styles.editDialogTitle}>Edit Customer</Text>
-
-            <Text style={styles.editLabel}>Customer Name *</Text>
-            <TextInput
-              style={styles.editInput}
-              value={editName}
-              onChangeText={setEditName}
-              placeholder="e.g. Rahul Sharma"
-              placeholderTextColor={colors.textMuted}
-            />
-
-            <Text style={styles.editLabel}>Mobile Number *</Text>
-            <TextInput
-              style={styles.editInput}
-              value={editPhone}
-              onChangeText={setEditPhone}
-              placeholder="e.g. 9876543210"
-              keyboardType="phone-pad"
-              placeholderTextColor={colors.textMuted}
-            />
-
-            <View style={styles.editDialogActions}>
-              <TouchableOpacity
-                style={styles.editCancelBtn}
-                onPress={() => setEditCustomerVisible(false)}
-              >
-                <Text style={styles.editCancelText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.editSaveBtn}
-                onPress={handleSaveCustomerProfile}
-                disabled={savingCustomer}
-              >
-                {savingCustomer ? (
-                  <ActivityIndicator size="small" color={colors.textInverse} />
-                ) : (
-                  <Text style={styles.editSaveText}>Save Changes</Text>
-                )}
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
+      {/* Unified Customer Modal (Edit Profile / Convert Enquiry) */}
+      <CustomerModal
+        visible={Boolean(customerModalConfig)}
+        mode={customerModalConfig?.mode || 'create'}
+        initialAction={customerModalConfig?.initialAction || 'Enquiry'}
+        initialCustomer={customerModalConfig?.initialCustomer || null}
+        sourceInquiryId={customerModalConfig?.sourceInquiryId || null}
+        onClose={() => setCustomerModalConfig(null)}
+        onSuccess={(updated) => {
+          if (customerModalConfig?.mode === 'edit' && updated) {
+            setCustomer((prev) => ({ ...prev, ...updated }));
+          }
+          setCustomerModalConfig(null);
+          loadCustomerAndRepairs();
+        }}
+      />
     </SafeAreaView>
   );
 }

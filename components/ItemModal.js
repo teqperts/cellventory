@@ -1,65 +1,73 @@
+// components/ItemModal.js
 import { Feather } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Modal,
-  Platform,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import FormInput from '../components/FormInput';
-import FormPicker from '../components/FormPicker';
-import FormSection from '../components/FormSection';
-import IMEIScannerModal from '../components/IMEIScannerModal';
+import FormInput from './FormInput';
+import FormPicker from './FormPicker';
+import FormSection from './FormSection';
+import IMEIScannerModal from './IMEIScannerModal';
 import { borderRadius, colors, shadows } from '../constants/theme';
-import { addItem } from '../database/Helper';
+import { addItem, updateItem } from '../database/Helper';
 
-export default function AddItemScreen({
-  navigation: propNavigation,
-  route,
-  isModal = false,
-  initialValues,
+const INITIAL_FORM = {
+  category: '',
+  name: '',
+  brand: '',
+  model: '',
+  part_type: '',
+  quantity: '',
+  cost_price: '',
+  selling_price: '',
+  notes: '',
+  imei: '',
+};
+
+export default function ItemModal({
+  visible = true,
+  mode = 'create',
+  initialItem = null,
+  initialValues = null,
   onClose,
   onSuccess,
 }) {
-  const hookNavigation = useNavigation();
-  const navigation = propNavigation || hookNavigation;
   const insets = useSafeAreaInsets();
+  const isEditMode = mode === 'edit' && Boolean(initialItem);
 
-  const initialForm = {
-    category: '',
-    name: '',
-    brand: '',
-    model: '',
-    part_type: '',
-    quantity: '',
-    cost_price: '',
-    selling_price: '',
-    notes: '',
-    imei: '',
-  };
-
-  const [form, setForm] = useState(initialForm);
+  const [form, setForm] = useState(INITIAL_FORM);
   const [loading, setLoading] = useState(false);
   const [scannerVisible, setScannerVisible] = useState(false);
 
   useEffect(() => {
-    const init = initialValues || route?.params?.initialValues;
-    if (init) {
-      setForm((prev) => ({
-        ...prev,
-        ...init,
-      }));
+    if (!visible) return;
+    if (isEditMode && initialItem) {
+      setForm({
+        ...INITIAL_FORM,
+        ...initialItem,
+        quantity: initialItem.quantity != null ? String(initialItem.quantity) : '',
+        cost_price: initialItem.cost_price != null ? String(initialItem.cost_price) : '',
+        selling_price: initialItem.selling_price != null ? String(initialItem.selling_price) : '',
+      });
+    } else if (initialValues) {
+      setForm({
+        ...INITIAL_FORM,
+        ...initialValues,
+      });
+    } else {
+      setForm(INITIAL_FORM);
     }
-  }, [initialValues, route?.params?.initialValues]);
+  }, [visible, isEditMode, initialItem, initialValues]);
 
   const categories = ['Mobile', 'Accessory', 'Spare Part', 'Service'];
   const partTypes = ['Battery', 'Display', 'Touchpad', 'Speaker', 'Other'];
@@ -82,27 +90,24 @@ export default function AddItemScreen({
 
     setLoading(true);
     try {
-      await addItem(form);
-      setForm(initialForm);
-      onSuccess?.();
-      Alert.alert('✅ Saved', 'Item added to inventory successfully!', [
-        isModal
-          ? { text: 'Close', onPress: onClose }
-          : {
-              text: 'View Inventory',
-              onPress: () => {
-                if (typeof navigation.jumpTo === 'function') {
-                  navigation.jumpTo('Inventory');
-                } else {
-                  navigation.navigate('MainTabs', { screen: 'Inventory' });
-                }
-              },
-            },
-        { text: 'Add Another', style: 'cancel' },
-      ]);
+      if (isEditMode) {
+        const updated = await updateItem(form.id, form);
+        onSuccess?.(updated || form);
+        Alert.alert('✅ Updated', 'Item was updated successfully.', [
+          { text: 'OK', onPress: onClose },
+        ]);
+      } else {
+        await addItem(form);
+        setForm(INITIAL_FORM);
+        onSuccess?.();
+        Alert.alert('✅ Saved', 'Item added to inventory successfully!', [
+          { text: 'Close', onPress: onClose },
+          { text: 'Add Another', style: 'cancel' },
+        ]);
+      }
     } catch (err) {
-      console.error('Failed to add item:', err);
-      Alert.alert('❌ Error', err.message || 'Failed to save item.');
+      console.error(isEditMode ? 'Failed to update item:' : 'Failed to add item:', err);
+      Alert.alert('❌ Error', err.message || (isEditMode ? 'Failed to update item.' : 'Failed to save item.'));
     } finally {
       setLoading(false);
     }
@@ -123,7 +128,6 @@ export default function AddItemScreen({
           placeholder="e.g. iPhone 15 Screen"
           value={form.name}
           onChange={(val) => handleChange('name', val)}
-          autoFocus={!isModal}
         />
         <Text style={styles.inputLabel}>Brand</Text>
         <FormInput
@@ -212,79 +216,51 @@ export default function AddItemScreen({
         {loading ? (
           <ActivityIndicator color={colors.textInverse} size="small" />
         ) : (
-          <Text style={styles.buttonText}>Save Item to Inventory</Text>
+          <Text style={styles.buttonText}>
+            {isEditMode ? 'Save Changes' : 'Save Item to Inventory'}
+          </Text>
         )}
       </TouchableOpacity>
     </>
   );
 
-  if (isModal) {
-    return (
-      <Modal
-        visible
-        transparent
-        animationType="slide"
-        onRequestClose={onClose}
-      >
-        <KeyboardAvoidingView behavior="padding" style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-            <View style={styles.modalHeader}>
-              <View>
-                <Text style={styles.modalTitle}>Add New Item</Text>
-                <Text style={styles.modalSub}>Add a device, spare part, or accessory</Text>
-              </View>
-              <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
-                <Feather name="x" size={20} color={colors.textSecondary} />
-              </TouchableOpacity>
-            </View>
-            <ScrollView
-              style={styles.modalScroll}
-              contentContainerStyle={styles.modalScrollContent}
-              keyboardShouldPersistTaps="handled"
-            >
-              {itemForm}
-            </ScrollView>
-          </View>
-          <IMEIScannerModal
-            visible={scannerVisible}
-            onClose={() => setScannerVisible(false)}
-            onScan={(scannedImei) => handleChange('imei', scannedImei)}
-          />
-        </KeyboardAvoidingView>
-      </Modal>
-    );
-  }
-
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
-      <View style={styles.headerBar}>
-        <TouchableOpacity
-          style={styles.backBtn}
-          onPress={() => navigation.goBack()}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-        >
-          <Feather name="arrow-left" size={22} color={colors.textPrimary} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Add New Item</Text>
-        <View style={{ width: 32 }} />
-      </View>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={{ flex: 1 }}
-      >
-        <ScrollView
-          contentContainerStyle={styles.scrollContainer}
-          keyboardShouldPersistTaps="handled"
-        >
-          {itemForm}
-        </ScrollView>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+    >
+      <KeyboardAvoidingView behavior="padding" style={styles.modalOverlay}>
+        <View style={[styles.modalContent, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+          <View style={styles.modalHeader}>
+            <View>
+              <Text style={styles.modalTitle}>
+                {isEditMode ? 'Edit Item' : 'Add New Item'}
+              </Text>
+              <Text style={styles.modalSub}>
+                {isEditMode ? 'Update inventory item details' : 'Add a device, spare part, or accessory'}
+              </Text>
+            </View>
+            <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
+              <Feather name="x" size={20} color={colors.textSecondary} />
+            </TouchableOpacity>
+          </View>
+          <ScrollView
+            style={styles.modalScroll}
+            contentContainerStyle={styles.modalScrollContent}
+            keyboardShouldPersistTaps="handled"
+          >
+            {itemForm}
+          </ScrollView>
+        </View>
+        <IMEIScannerModal
+          visible={scannerVisible}
+          onClose={() => setScannerVisible(false)}
+          onScan={(scannedImei) => handleChange('imei', scannedImei)}
+        />
       </KeyboardAvoidingView>
-      <IMEIScannerModal
-        visible={scannerVisible}
-        onClose={() => setScannerVisible(false)}
-        onScan={(scannedImei) => handleChange('imei', scannedImei)}
-      />
-    </SafeAreaView>
+    </Modal>
   );
 }
 

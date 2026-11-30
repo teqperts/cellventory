@@ -13,7 +13,7 @@ import {
   View,
 } from 'react-native';
 
-import QuickCustomerEntryModal from '../components/QuickCustomerEntryModal';
+import CustomerModal from '../components/CustomerModal';
 import { borderRadius, colors, shadows } from '../constants/theme';
 import { getOpenEnquiries } from '../database/Helper';
 
@@ -21,7 +21,7 @@ export default function EnquiriesScreen() {
   const navigation = useNavigation();
   const [enquiries, setEnquiries] = useState([]);
   const [search, setSearch] = useState('');
-  const [purchaseTarget, setPurchaseTarget] = useState(null);
+  const [modalConfig, setModalConfig] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -60,24 +60,7 @@ export default function EnquiriesScreen() {
   }, [enquiries, search]);
 
   const handleConvertToRepair = (enquiry) => {
-    navigation.navigate('AddCustomerScreen', {
-      convertInquiryId: enquiry.id,
-      customer: enquiry,
-      initialValues: {
-        convertInquiryId: enquiry.id,
-        phone: enquiry.customer_phone || enquiry.phone || '',
-        name: enquiry.customer_name || enquiry.name || '',
-        device_model: enquiry.device_model || '',
-        imei: enquiry.imei || '',
-        notes: enquiry.notes || '',
-        email: enquiry.email || '',
-        address: enquiry.address || '',
-        estimated_cost: enquiry.estimated_cost ? String(enquiry.estimated_cost) : '',
-        advance_paid: enquiry.advance_paid ? String(enquiry.advance_paid) : '',
-        delivery_date: enquiry.delivery_date || '',
-        purpose: 'Repair',
-      },
-    });
+    setModalConfig({ action: 'Repair', enquiry });
   };
 
   const renderEnquiry = ({ item }) => (
@@ -129,7 +112,7 @@ export default function EnquiriesScreen() {
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.purchaseButton}
-          onPress={() => setPurchaseTarget(item)}
+          onPress={() => setModalConfig({ action: 'Purchase', enquiry: item })}
           activeOpacity={0.8}
         >
           <Feather name="shopping-bag" size={13} color={colors.textInverse} />
@@ -201,14 +184,14 @@ export default function EnquiriesScreen() {
         />
       )}
 
-      <QuickCustomerEntryModal
-        visible={Boolean(purchaseTarget)}
-        initialAction="Purchase"
-        initialCustomer={purchaseTarget}
-        sourceInquiryId={purchaseTarget?.id}
-        onClose={() => setPurchaseTarget(null)}
+      <CustomerModal
+        visible={Boolean(modalConfig)}
+        initialAction={modalConfig?.action || 'Repair'}
+        initialCustomer={modalConfig?.enquiry || null}
+        sourceInquiryId={modalConfig?.enquiry?.id || null}
+        onClose={() => setModalConfig(null)}
         onSuccess={() => {
-          setPurchaseTarget(null);
+          setModalConfig(null);
           loadEnquiries();
         }}
       />

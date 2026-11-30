@@ -15,7 +15,7 @@ import {
 } from 'react-native';
 
 import IMEIScannerModal from '../components/IMEIScannerModal';
-import QuickCustomerEntryModal from '../components/QuickCustomerEntryModal';
+import CustomerModal from '../components/CustomerModal';
 import { borderRadius, colors, shadows } from '../constants/theme';
 import { useShop } from '../context/ShopContext';
 import {
@@ -642,7 +642,7 @@ export default function HomeScreen() {
         <Feather name="plus" size={24} color={colors.textInverse} />
       </TouchableOpacity>
 
-      <QuickCustomerEntryModal
+      <CustomerModal
         visible={quickEntryVisible}
         initialImei={quickEntryImei}
         onClose={() => {

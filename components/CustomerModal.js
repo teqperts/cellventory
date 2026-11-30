@@ -1,4 +1,4 @@
-// components/QuickCustomerEntryModal.js
+// components/CustomerModal.js
 import { Feather, FontAwesome5, Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -30,6 +30,7 @@ import {
   recordSale,
   searchCustomersByPhonePrefix,
   searchItems,
+  updateCustomer,
   validateEntryIdentifier,
 } from '../database/Helper';
 import { cleanIMEI, formatIMEI, validateIMEI } from '../utils/imei';
@@ -95,15 +96,17 @@ export function buildJobSheetWhatsAppMessage({
   return lines.join('\n');
 }
 
-export default function QuickCustomerEntryModal({
+export default function CustomerModal({
   visible,
   onClose,
   onSuccess,
+  mode = 'create',
   initialAction = 'Enquiry',
   initialImei = '',
   initialCustomer = null,
   sourceInquiryId = null,
 }) {
+  const isEditMode = mode === 'edit' && Boolean(initialCustomer);
   let shopContext = {};
   try {
     shopContext = useShop() || {};
@@ -122,9 +125,13 @@ export default function QuickCustomerEntryModal({
 
   const [actionType, setActionType] = useState(initialAction);
 
-  // Step 1: Identifiers (Rule 1 & Rule 5: Phone or IMEI required, Customer Name removed, Alt Phone added)
+  // Step 1: Identifiers & Edit Profile Fields
+  const [customerName, setCustomerName] = useState('');
   const [phone, setPhone] = useState('');
   const [altPhone, setAltPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [address, setAddress] = useState('');
+  const [customerNotes, setCustomerNotes] = useState('');
   const [imei, setImei] = useState('');
   const [matchedCustomer, setMatchedCustomer] = useState(null);
   const [scannerVisible, setScannerVisible] = useState(false);
@@ -160,19 +167,39 @@ export default function QuickCustomerEntryModal({
   useEffect(() => {
     if (visible) {
       setActionType(initialAction || 'Enquiry');
-      setPhone(initialCustomer?.phone || '');
+      setCustomerName(initialCustomer?.customer_name || initialCustomer?.name || '');
+      setPhone(initialCustomer?.customer_phone || initialCustomer?.phone || '');
       setAltPhone(initialCustomer?.alt_phone || '');
-      const cleanedInitImei = cleanIMEI(initialCustomer?.imei || initialImei || '');
+      setEmail(initialCustomer?.email || '');
+      setAddress(initialCustomer?.address || '');
+      setCustomerNotes(initialCustomer?.notes || '');
+      const cleanedInitImei = cleanIMEI(initialCustomer?.imei || initialCustomer?.displayImei || initialImei || '');
       setImei(cleanedInitImei);
       setMatchedCustomer(initialCustomer);
       setEnquiryDevice('');
       setEnquiryNotes('');
       setEnquiryQuote('');
-      setRepairDevice('');
-      setRepairIssue('');
-      setRepairDeliveryDate('');
-      setRepairCost('');
-      setRepairAdvance('');
+      const rawDev = initialCustomer?.device_model ?? initialCustomer?.displayDevice ?? '';
+      const initDev = rawDev && rawDev !== 'Device Inquiry' && rawDev !== 'Device' ? rawDev : '';
+      const initIssue = initialCustomer?.notes ?? initialCustomer?.issue ?? initialCustomer?.displayIssue ?? '';
+      const initCost =
+        initialCustomer?.estimated_cost && Number(initialCustomer.estimated_cost) > 0
+          ? String(initialCustomer.estimated_cost)
+          : initialCustomer?.totalEstimated && Number(initialCustomer.totalEstimated) > 0
+          ? String(initialCustomer.totalEstimated)
+          : '';
+      const initAdv =
+        initialCustomer?.advance_paid && Number(initialCustomer.advance_paid) > 0
+          ? String(initialCustomer.advance_paid)
+          : initialCustomer?.totalAdvance && Number(initialCustomer.totalAdvance) > 0
+          ? String(initialCustomer.totalAdvance)
+          : '';
+      const initDue = initialCustomer?.delivery_date ?? initialCustomer?.displayDueDate ?? '';
+      setRepairDevice(sourceInquiryId ? initDev : '');
+      setRepairIssue(sourceInquiryId ? initIssue : '');
+      setRepairDeliveryDate(sourceInquiryId ? initDue : '');
+      setRepairCost(sourceInquiryId ? initCost : '');
+      setRepairAdvance(sourceInquiryId ? initAdv : '');
       setPasscode('');
       setPasscodeDisabled(false);
       setSimReturned(true);
@@ -189,7 +216,7 @@ export default function QuickCustomerEntryModal({
         handleImeiChange(cleanedInitImei);
       }
     }
-  }, [visible, initialAction, initialImei, initialCustomer]);
+  }, [visible, mode, initialAction, initialImei, initialCustomer, sourceInquiryId]);
 
   // Live phone lookup
   const handlePhoneChange = async (val) => {
@@ -273,8 +300,21 @@ export default function QuickCustomerEntryModal({
     setItemResults([]);
   };
 
-  // Validation (Rule 1: Either phone or IMEI is mandatory)
+  // Validation (Rule 1: Either phone or IMEI is mandatory in create mode; Name & Phone in edit mode)
   const validateForm = () => {
+    if (isEditMode) {
+      if (!customerName.trim()) {
+        setErrorMessage('Customer name is required.');
+        return false;
+      }
+      if (!phone.trim()) {
+        setErrorMessage('Mobile number is required.');
+        return false;
+      }
+      setErrorMessage('');
+      return true;
+    }
+
     const idCheck = validateEntryIdentifier({ phone, imei });
     if (!idCheck.valid && !(actionType === 'Purchase' && sourceInquiryId)) {
       setErrorMessage(idCheck.error);
@@ -319,6 +359,21 @@ export default function QuickCustomerEntryModal({
     setLoading(true);
 
     try {
+      if (isEditMode) {
+        const updated = await updateCustomer(initialCustomer.id, {
+          name: customerName.trim(),
+          phone: phone.trim(),
+          alt_phone: altPhone.trim(),
+          email: email.trim(),
+          address: address.trim(),
+          notes: customerNotes.trim(),
+        });
+        Alert.alert('✅ Changes Saved', 'Customer profile updated successfully.');
+        onClose();
+        if (onSuccess) onSuccess(updated);
+        return;
+      }
+
       const cleanPhoneDigits = phone.replace(/[^0-9]/g, '');
       const cleanAltPhoneDigits = altPhone.replace(/[^0-9]/g, '');
       const cleanImeiDigits = cleanIMEI(imei);
@@ -511,10 +566,20 @@ export default function QuickCustomerEntryModal({
           <View style={styles.modalHeader}>
             <View>
               <Text style={styles.modalTitle}>
-                {sourceInquiryId ? 'Convert Enquiry to Purchase' : '⚡ New Customer Entry'}
+                {isEditMode
+                  ? 'Edit Customer'
+                  : sourceInquiryId
+                  ? actionType === 'Repair'
+                    ? 'Convert Enquiry to Repair'
+                    : 'Convert Enquiry to Purchase'
+                  : '⚡ New Customer Entry'}
               </Text>
               <Text style={styles.modalSub}>
-                {sourceInquiryId ? 'Record the sale to complete this conversion' : 'Fast intake under 10 seconds'}
+                {isEditMode
+                  ? 'Update customer profile details'
+                  : sourceInquiryId
+                  ? 'Complete this conversion'
+                  : 'Fast intake under 10 seconds'}
               </Text>
             </View>
             <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
@@ -528,6 +593,98 @@ export default function QuickCustomerEntryModal({
             contentContainerStyle={styles.scrollBodyContent}
             keyboardShouldPersistTaps="handled"
           >
+            {isEditMode ? (
+              <View style={styles.sectionCard}>
+                <View style={styles.sectionHeader}>
+                  <Feather name="user" size={14} color={colors.primary} />
+                  <Text style={styles.sectionTitle}>Customer Profile Details</Text>
+                </View>
+
+                <Text style={styles.fieldLabel}>Customer Name *</Text>
+                <View style={styles.inputWrap}>
+                  <Feather name="user" size={15} color={colors.textMuted} style={styles.inputIcon} />
+                  <TextInput
+                    style={styles.textInput}
+                    placeholder="e.g. Rahul Sharma"
+                    value={customerName}
+                    onChangeText={(val) => {
+                      setCustomerName(val);
+                      setErrorMessage('');
+                    }}
+                    placeholderTextColor={colors.textMuted}
+                  />
+                </View>
+
+                <Text style={styles.fieldLabel}>Mobile Number *</Text>
+                <View style={styles.inputWrap}>
+                  <Feather name="phone" size={15} color={colors.textMuted} style={styles.inputIcon} />
+                  <TextInput
+                    style={styles.textInput}
+                    placeholder="e.g. 9876543210"
+                    value={phone}
+                    onChangeText={(val) => {
+                      setPhone(val);
+                      setErrorMessage('');
+                    }}
+                    keyboardType="phone-pad"
+                    maxLength={15}
+                    placeholderTextColor={colors.textMuted}
+                  />
+                </View>
+
+                <Text style={styles.fieldLabel}>Alternative Contact Number (Optional)</Text>
+                <View style={styles.inputWrap}>
+                  <Feather name="phone-call" size={15} color={colors.textMuted} style={styles.inputIcon} />
+                  <TextInput
+                    style={styles.textInput}
+                    placeholder="e.g. 9876500000 (Family/Work)"
+                    value={altPhone}
+                    onChangeText={setAltPhone}
+                    keyboardType="phone-pad"
+                    maxLength={15}
+                    placeholderTextColor={colors.textMuted}
+                  />
+                </View>
+
+                <Text style={styles.fieldLabel}>Email (Optional)</Text>
+                <View style={styles.inputWrap}>
+                  <Feather name="mail" size={15} color={colors.textMuted} style={styles.inputIcon} />
+                  <TextInput
+                    style={styles.textInput}
+                    placeholder="e.g. customer@example.com"
+                    value={email}
+                    onChangeText={setEmail}
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    placeholderTextColor={colors.textMuted}
+                  />
+                </View>
+
+                <Text style={styles.fieldLabel}>Address (Optional)</Text>
+                <View style={styles.inputWrap}>
+                  <Feather name="map-pin" size={15} color={colors.textMuted} style={styles.inputIcon} />
+                  <TextInput
+                    style={styles.textInput}
+                    placeholder="Customer address"
+                    value={address}
+                    onChangeText={setAddress}
+                    placeholderTextColor={colors.textMuted}
+                  />
+                </View>
+
+                <Text style={styles.fieldLabel}>Notes (Optional)</Text>
+                <TextInput
+                  style={[styles.plainInput, styles.multilineInput]}
+                  placeholder="Additional customer notes or remarks"
+                  value={customerNotes}
+                  onChangeText={setCustomerNotes}
+                  multiline
+                  onFocus={scrollToBottom}
+                  placeholderTextColor={colors.textMuted}
+                />
+              </View>
+            ) : (
+              <>
             {/* Step 1: Customer / Device Identifier */}
             <View style={styles.sectionCard}>
               <View style={styles.sectionHeader}>
@@ -906,6 +1063,8 @@ export default function QuickCustomerEntryModal({
                 </View>
               )}
             </View>
+              </>
+            )}
 
             {/* Error Message */}
             {errorMessage ? (
@@ -919,8 +1078,8 @@ export default function QuickCustomerEntryModal({
             <TouchableOpacity
               style={[
                 styles.submitBtn,
-                actionType === 'Enquiry' && { backgroundColor: colors.lowStock },
-                actionType === 'Purchase' && { backgroundColor: colors.inStock },
+                !isEditMode && actionType === 'Enquiry' && { backgroundColor: colors.lowStock },
+                !isEditMode && actionType === 'Purchase' && { backgroundColor: colors.inStock },
                 loading && { opacity: 0.6 },
               ]}
               onPress={handleSubmit}
@@ -933,7 +1092,9 @@ export default function QuickCustomerEntryModal({
                 <View style={styles.submitRow}>
                   <Feather name="check" size={18} color={colors.textInverse} style={{ marginRight: 8 }} />
                   <Text style={styles.submitText}>
-                    {actionType === 'Enquiry'
+                    {isEditMode
+                      ? 'Save Changes'
+                      : actionType === 'Enquiry'
                       ? 'Save Enquiry'
                       : actionType === 'Repair'
                       ? 'Create Repair Job'

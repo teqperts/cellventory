@@ -4,6 +4,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useCallback, useState } from 'react';
 import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
+import ItemModal from '../components/ItemModal';
 import QuickRestockModal from '../components/QuickRestockModal';
 import QuickSaleModal from '../components/QuickSaleModal';
 import ScreenWrapper from '../components/ScreenWrapper';
@@ -36,6 +37,7 @@ export default function ItemDetailsScreen({ route }) {
   const [loadingMoreMovements, setLoadingMoreMovements] = useState(false);
   const [saleModalVisible, setSaleModalVisible] = useState(false);
   const [restockModalVisible, setRestockModalVisible] = useState(false);
+  const [editModalVisible, setEditModalVisible] = useState(false);
   const navigation = useNavigation();
 
   const loadItemSales = useCallback(async (itemId) => {
@@ -378,7 +380,7 @@ export default function ItemDetailsScreen({ route }) {
       {/* Action Buttons */}
       <TouchableOpacity
         style={styles.editBtn}
-        onPress={() => navigation.navigate('EditItemScreen', { item })}
+        onPress={() => setEditModalVisible(true)}
         activeOpacity={0.8}
       >
         <Feather name="edit-2" size={16} color={colors.textInverse} style={{ marginRight: 8 }} />
@@ -409,6 +411,17 @@ export default function ItemDetailsScreen({ route }) {
         visible={restockModalVisible}
         item={item}
         onClose={() => setRestockModalVisible(false)}
+        onSuccess={(updated) => {
+          if (updated) setItem(updated);
+          refreshCurrentItem(item.id);
+        }}
+      />
+
+      <ItemModal
+        visible={editModalVisible}
+        mode="edit"
+        initialItem={item}
+        onClose={() => setEditModalVisible(false)}
         onSuccess={(updated) => {
           if (updated) setItem(updated);
           refreshCurrentItem(item.id);

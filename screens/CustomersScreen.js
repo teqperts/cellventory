@@ -17,7 +17,7 @@ import {
 } from 'react-native';
 
 import IMEIScannerModal from '../components/IMEIScannerModal';
-import QuickCustomerEntryModal from '../components/QuickCustomerEntryModal';
+import CustomerModal from '../components/CustomerModal';
 import { borderRadius, colors, shadows } from '../constants/theme';
 import {
   getAllCustomers,
@@ -43,7 +43,7 @@ export default function CustomersScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [scannerVisible, setScannerVisible] = useState(false);
-  const [quickEntryVisible, setQuickEntryVisible] = useState(false);
+  const [customerModalConfig, setCustomerModalConfig] = useState(null);
 
   const navigation = useNavigation();
 
@@ -301,36 +301,11 @@ export default function CustomersScreen() {
   };
 
   const handleConvertInquiry = (item) => {
-    const rawCost =
-      item.estimated_cost && Number(item.estimated_cost) > 0
-        ? String(item.estimated_cost)
-        : item.totalEstimated && Number(item.totalEstimated) > 0
-        ? String(item.totalEstimated)
-        : item.estimated_cost ? String(item.estimated_cost) : '';
-    const rawAdv =
-      item.advance_paid && Number(item.advance_paid) > 0
-        ? String(item.advance_paid)
-        : item.totalAdvance && Number(item.totalAdvance) > 0
-        ? String(item.totalAdvance)
-        : item.advance_paid ? String(item.advance_paid) : '';
-
-    navigation.navigate('AddCustomerScreen', {
-      convertInquiryId: item.id,
-      customer: item,
-      initialValues: {
-        convertInquiryId: item.id,
-        phone: item.phone || '',
-        name: item.name || '',
-        device_model: item.displayDevice && item.displayDevice !== 'Device Inquiry' && item.displayDevice !== 'Device' ? item.displayDevice : '',
-        imei: item.displayImei || '',
-        notes: item.displayIssue || '',
-        email: item.email || '',
-        address: item.address || '',
-        estimated_cost: rawCost,
-        advance_paid: rawAdv,
-        delivery_date: item.displayDueDate || '',
-        purpose: 'Repair',
-      },
+    setCustomerModalConfig({
+      mode: 'create',
+      initialAction: 'Repair',
+      initialCustomer: item,
+      sourceInquiryId: item.id,
     });
   };
 
@@ -485,7 +460,12 @@ export default function CustomersScreen() {
           ) : (
             <TouchableOpacity
               style={styles.actionBtnAddPhone}
-              onPress={() => navigation.navigate('EditCustomerScreen', { customer: item })}
+              onPress={() =>
+                setCustomerModalConfig({
+                  mode: 'edit',
+                  initialCustomer: item,
+                })
+              }
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
               <Feather name="phone" size={12} color={colors.primary} style={{ marginRight: 4 }} />
@@ -646,18 +626,25 @@ export default function CustomersScreen() {
       {/* Global + Customer Entry Floating Action Button */}
       <TouchableOpacity
         style={styles.fab}
-        onPress={() => setQuickEntryVisible(true)}
+        onPress={() => setCustomerModalConfig({ mode: 'create' })}
         activeOpacity={0.85}
         accessibilityLabel="Add Customer Entry"
       >
         <Feather name="plus" size={24} color={colors.textInverse} />
       </TouchableOpacity>
 
-      {/* Global Quick Customer Entry Modal */}
-      <QuickCustomerEntryModal
-        visible={quickEntryVisible}
-        onClose={() => setQuickEntryVisible(false)}
-        onSuccess={() => loadData()}
+      {/* Global Customer Modal (Add / Edit / Convert) */}
+      <CustomerModal
+        visible={Boolean(customerModalConfig)}
+        mode={customerModalConfig?.mode || 'create'}
+        initialAction={customerModalConfig?.initialAction || 'Enquiry'}
+        initialCustomer={customerModalConfig?.initialCustomer || null}
+        sourceInquiryId={customerModalConfig?.sourceInquiryId || null}
+        onClose={() => setCustomerModalConfig(null)}
+        onSuccess={() => {
+          setCustomerModalConfig(null);
+          loadData();
+        }}
       />
 
       {/* Camera Barcode / IMEI Scanner */}
