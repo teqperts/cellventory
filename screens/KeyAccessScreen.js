@@ -22,6 +22,9 @@ const CANVAS_BG = '#141821';
 const CARD_BG = '#1B202B';
 const CARD_BORDER = 'rgba(226, 232, 240, 0.12)';
 const ICON_BORDER = 'rgba(226, 232, 240, 0.16)';
+// Public Web OAuth client ID from google-services.json; avoids relying on @string/default_web_client_id in older APKs.
+const DEFAULT_GOOGLE_WEB_CLIENT_ID =
+  '124675222673-vmr4hcqee77ufjqe5ag8vpgi33cnpssr.apps.googleusercontent.com';
 
 function AndroidGoogleSignInButton() {
   const [firebaseLoading, setFirebaseLoading] = useState(false);
@@ -35,7 +38,7 @@ function AndroidGoogleSignInButton() {
   useEffect(() => {
     try {
       GoogleOneTapSignIn.configure({
-        webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || 'autoDetect',
+        webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || DEFAULT_GOOGLE_WEB_CLIENT_ID,
       });
       setConfigured(true);
     } catch (configurationError) {
