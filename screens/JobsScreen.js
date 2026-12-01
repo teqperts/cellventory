@@ -19,6 +19,7 @@ import IMEIScannerModal from '../components/IMEIScannerModal';
 import SearchBar from '../components/SearchBar';
 import StatusBadge from '../components/StatusBadge';
 import { borderRadius, colors, layout, shadows } from '../constants/theme';
+import { useShop } from '../context/ShopContext';
 import { formatTokenNumber, getAllCustomers, getAllRepairs } from '../database/Helper';
 import { formatIMEI } from '../utils/imei';
 import { buildRepairJobs, filterRepairJobs } from '../utils/repairJobs';
@@ -33,6 +34,7 @@ const JOB_FILTERS = [
 
 export default function JobsScreen() {
   const navigation = useNavigation();
+  const { dataVersion } = useShop();
   const [jobs, setJobs] = useState([]);
   const [search, setSearch] = useState('');
   const [activeFilter, setActiveFilter] = useState('all');
@@ -58,7 +60,7 @@ export default function JobsScreen() {
   useFocusEffect(
     useCallback(() => {
       loadData();
-    }, [loadData])
+    }, [loadData, dataVersion])
   );
 
   const onRefresh = useCallback(async () => {

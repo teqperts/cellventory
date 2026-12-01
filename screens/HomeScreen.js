@@ -32,7 +32,7 @@ import { formatIMEI } from '../utils/imei';
 
 export default function HomeScreen() {
   const navigation = useNavigation();
-  const { shopName } = useShop();
+  const { shopName, dataVersion } = useShop();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
   const [stats, setStats] = useState({ dueToday: 0, inProgress: 0, lowStock: 0 });
@@ -82,7 +82,7 @@ export default function HomeScreen() {
       loadDashboardData();
       setQuery('');
       setResults([]);
-    }, [])
+    }, [dataVersion])
   );
 
   const debouncedSearch = useMemo(() => {

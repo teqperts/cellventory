@@ -50,10 +50,15 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import { getDownloadURL } from 'firebase/storage';
+
 import {
   checkAndRunHourlyAutoBackup,
   createDatabaseSnapshot,
+  downloadLatestBackup,
   getLocalDateKey,
+  isSnapshotEmpty,
+  recordRestoredBackupMeta,
   restoreDatabaseSnapshot,
   shouldRunHourlyBackup,
   uploadBackupToCloud,
@@ -183,10 +188,26 @@ describe('BackupService', () => {
       expect(global.fetch).not.toHaveBeenCalled();
     });
 
-    it('runs backup automatically when the last successful upload is at least an hour old', async () => {
+    it('skips auto-backup when local database is empty and no prior backup metadata exists', async () => {
       AsyncStorage.getItem.mockResolvedValueOnce(null);
       mockGetAllAsync
         .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([]);
+
+      const res = await checkAndRunHourlyAutoBackup();
+      expect(res.status).toBe('skipped-empty');
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    it('runs backup automatically when the last successful upload is at least an hour old', async () => {
+      AsyncStorage.getItem.mockResolvedValueOnce(null);
+      mockGetAllAsync
+        .mockResolvedValueOnce([{ id: 1, name: 'Test Item' }])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([])
@@ -225,14 +246,14 @@ describe('BackupService', () => {
           text: jest.fn().mockResolvedValue(''),
         });
       mockGetAllAsync
+        .mockResolvedValueOnce([{ id: 1, name: 'Test Item' }])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([])
-        .mockResolvedValueOnce([])
-        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ id: 1, name: 'Test Item' }])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([])
@@ -315,6 +336,8 @@ describe('BackupService', () => {
       expect(result).toEqual({
         restored_items: 1,
         restored_customers: 1,
+        restored_devices: 0,
+        restored_enquiries: 0,
         restored_repairs: 1,
         restored_sales: 1,
         restored_movements: 2,
@@ -389,6 +412,78 @@ describe('BackupService', () => {
       ).rejects.toThrow('inventory_movements must be an array');
 
       expect(mockWithTransactionAsync).not.toHaveBeenCalled();
+    });
+
+    it('rejects a repair record missing customer_id before starting a transaction', async () => {
+      await expect(
+        restoreDatabaseSnapshot({
+          data: {
+            items: [],
+            customers: [],
+            repairs: [{ id: 1, device_model: 'Pixel' }],
+            sales: [],
+          },
+        })
+      ).rejects.toThrow('repair record is missing customer_id');
+
+      expect(mockWithTransactionAsync).not.toHaveBeenCalled();
+      expect(mockRunAsync).not.toHaveBeenCalled();
+    });
+
+    it('resets sqlite_sequence for inventory_movements on restore', async () => {
+      await restoreDatabaseSnapshot({
+        data: { items: [], customers: [], repairs: [], sales: [], inventory_movements: [] },
+      });
+
+      expect(mockRunAsync).toHaveBeenCalledWith(
+        'DELETE FROM sqlite_sequence WHERE name="inventory_movements";'
+      );
+    });
+  });
+
+  describe('downloadLatestBackup()', () => {
+    it('maps storage/object-not-found to a clear message', async () => {
+      const notFoundErr = new Error('Object not found');
+      notFoundErr.code = 'storage/object-not-found';
+      getDownloadURL.mockRejectedValueOnce(notFoundErr);
+
+      await expect(downloadLatestBackup()).rejects.toThrow(
+        'No cloud backup found for this store account yet'
+      );
+    });
+
+    it('maps HTTP 403 to a permission error message', async () => {
+      global.fetch.mockResolvedValueOnce({
+        ok: false,
+        status: 403,
+      });
+
+      await expect(downloadLatestBackup()).rejects.toThrow(
+        'Permission denied when accessing cloud backup'
+      );
+    });
+  });
+
+  describe('isSnapshotEmpty() & recordRestoredBackupMeta()', () => {
+    it('detects empty vs non-empty snapshots', () => {
+      expect(isSnapshotEmpty(null)).toBe(true);
+      expect(isSnapshotEmpty({ data: { items: [], customers: [] } })).toBe(true);
+      expect(isSnapshotEmpty({ data: { items: [{ id: 1 }] } })).toBe(false);
+    });
+
+    it('records restored snapshot metadata to AsyncStorage', async () => {
+      const meta = await recordRestoredBackupMeta({
+        timestamp: '2026-12-01T10:00:00.000Z',
+        data: { items: [{ id: 1 }], customers: [], devices: [], enquiries: [], repairs: [], sales: [] },
+      });
+
+      expect(meta.timestamp).toBe('2026-12-01T10:00:00.000Z');
+      expect(meta.lastError).toBeNull();
+      expect(meta.stats.items_count).toBe(1);
+      expect(AsyncStorage.setItem).toHaveBeenCalledWith(
+        '@cellventory_backup_meta_user_test_123',
+        expect.stringContaining('"timestamp":"2026-12-01T10:00:00.000Z"')
+      );
     });
   });
 });

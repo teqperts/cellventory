@@ -17,10 +17,12 @@ import EmptyState from '../components/EmptyState';
 import SearchBar from '../components/SearchBar';
 import StatusBadge from '../components/StatusBadge';
 import { borderRadius, colors, layout, shadows } from '../constants/theme';
+import { useShop } from '../context/ShopContext';
 import { getOpenEnquiries } from '../database/Helper';
 
 export default function EnquiriesScreen() {
   const navigation = useNavigation();
+  const { dataVersion } = useShop();
   const [enquiries, setEnquiries] = useState([]);
   const [search, setSearch] = useState('');
   const [modalConfig, setModalConfig] = useState(null);
@@ -43,7 +45,7 @@ export default function EnquiriesScreen() {
   useFocusEffect(
     useCallback(() => {
       loadEnquiries();
-    }, [loadEnquiries])
+    }, [loadEnquiries, dataVersion])
   );
 
   const filteredEnquiries = useMemo(() => {

@@ -145,6 +145,23 @@ export async function uploadBackupToCloud(snapshot) {
 }
 
 /**
+ * Returns true if the snapshot contains no rows across any backed-up table.
+ */
+export function isSnapshotEmpty(snapshot) {
+  const data = snapshot?.data;
+  if (!data || typeof data !== 'object') return true;
+  const totalRows =
+    (data.items?.length || 0) +
+    (data.customers?.length || 0) +
+    (data.devices?.length || 0) +
+    (data.enquiries?.length || 0) +
+    (data.repairs?.length || 0) +
+    (data.sales?.length || 0) +
+    (data.inventory_movements?.length || 0);
+  return totalRows === 0;
+}
+
+/**
  * Fetches cached backup metadata for the active store user.
  */
 export async function getLocalBackupMeta() {
@@ -182,6 +199,42 @@ export async function recordBackupFailure(error) {
   return meta;
 }
 
+export async function recordRestoredBackupMeta(snapshot) {
+  const currentUser = auth.currentUser;
+  if (!currentUser || !snapshot) return null;
+
+  const timestamp = snapshot.timestamp || new Date().toISOString();
+  const data = snapshot.data || {};
+  const stats = snapshot.stats || {
+    items_count: data.items?.length || 0,
+    customers_count: data.customers?.length || 0,
+    devices_count: data.devices?.length || 0,
+    enquiries_count: data.enquiries?.length || 0,
+    repairs_count: data.repairs?.length || 0,
+    sales_count: data.sales?.length || 0,
+    inventory_movements_count: data.inventory_movements?.length || 0,
+  };
+
+  const meta = {
+    timestamp,
+    lastAttemptAt: new Date().toISOString(),
+    lastError: null,
+    dateKey: getLocalDateKey(new Date(timestamp)),
+    stats,
+  };
+
+  try {
+    await AsyncStorage.setItem(
+      `${BACKUP_META_PREFIX}${currentUser.uid}`,
+      JSON.stringify(meta)
+    );
+  } catch (storageError) {
+    console.warn('Failed to store restored backup status:', storageError?.message || storageError);
+  }
+
+  return meta;
+}
+
 /**
  * Downloads the latest backup snapshot from Firebase Storage.
  */
@@ -193,10 +246,29 @@ export async function downloadLatestBackup() {
 
   const uid = currentUser.uid;
   const latestRef = ref(storage, `backups/${uid}/latest_backup.json`);
-  const downloadUrl = await getDownloadURL(latestRef);
+
+  let downloadUrl;
+  try {
+    downloadUrl = await getDownloadURL(latestRef);
+  } catch (err) {
+    const code = err?.code || '';
+    if (code === 'storage/object-not-found') {
+      throw new Error('No cloud backup found for this store account yet. Run "Back Up Now" first.');
+    }
+    if (code === 'storage/unauthorized') {
+      throw new Error('Permission denied when accessing cloud backup. Please sign in again or check storage permissions.');
+    }
+    throw err;
+  }
 
   const response = await fetch(downloadUrl);
   if (!response.ok) {
+    if (response.status === 404) {
+      throw new Error('No cloud backup found for this store account yet. Run "Back Up Now" first.');
+    }
+    if (response.status === 401 || response.status === 403) {
+      throw new Error('Permission denied when accessing cloud backup. Please sign in again or check storage permissions.');
+    }
     throw new Error(`Failed to fetch cloud backup (${response.status})`);
   }
 
@@ -237,6 +309,11 @@ export async function restoreDatabaseSnapshot(snapshot) {
 
   const db = await getDatabase();
   const { items, customers, repairs, sales } = snapshot.data;
+  for (const repair of repairs) {
+    if (repair.customer_id === undefined || repair.customer_id === null) {
+      throw new Error('Invalid snapshot data: repair record is missing customer_id.');
+    }
+  }
   const restoredAt = new Date().toISOString();
 
   // Perform restore inside transaction
@@ -400,6 +477,7 @@ export async function restoreDatabaseSnapshot(snapshot) {
       );
     }
 
+    await db.runAsync('DELETE FROM sqlite_sequence WHERE name="inventory_movements";').catch(() => {});
     if (inventoryMovements) {
       for (const movement of inventoryMovements) {
         await db.runAsync(
@@ -454,6 +532,8 @@ export async function restoreDatabaseSnapshot(snapshot) {
   return {
     restored_items: items.length,
     restored_customers: customers.length,
+    restored_devices: devices.length,
+    restored_enquiries: enquiries.length,
     restored_repairs: repairs.length,
     restored_sales: sales.length,
     restored_movements: inventoryMovements?.length ?? items.length + sales.length,
@@ -480,6 +560,10 @@ export async function checkAndRunHourlyAutoBackup() {
       }
 
       const snapshot = await createDatabaseSnapshot();
+      if (!meta?.timestamp && isSnapshotEmpty(snapshot)) {
+        return { status: 'skipped-empty' };
+      }
+
       const uploadedMeta = await uploadBackupToCloud(snapshot);
       return { status: 'uploaded', meta: uploadedMeta };
     } catch (err) {

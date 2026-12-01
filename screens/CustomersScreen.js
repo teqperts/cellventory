@@ -21,6 +21,7 @@ import CustomerModal from '../components/CustomerModal';
 import SearchBar from '../components/SearchBar';
 import StatusBadge from '../components/StatusBadge';
 import { borderRadius, colors, layout, shadows } from '../constants/theme';
+import { useShop } from '../context/ShopContext';
 import {
   getAllCustomers,
   getAllRepairs,
@@ -54,6 +55,7 @@ export default function CustomersScreen() {
   const [customerModalConfig, setCustomerModalConfig] = useState(null);
 
   const navigation = useNavigation();
+  const { dataVersion } = useShop();
 
   const loadData = async () => {
     try {
@@ -217,7 +219,7 @@ export default function CustomersScreen() {
   useFocusEffect(
     useCallback(() => {
       loadData();
-    }, [])
+    }, [dataVersion])
   );
 
   const onRefresh = () => {

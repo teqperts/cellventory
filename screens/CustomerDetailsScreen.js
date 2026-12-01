@@ -69,7 +69,7 @@ export default function CustomerDetailsScreen({ route }) {
   // Customer Modal state (Edit Profile / Convert Enquiry)
   const [customerModalConfig, setCustomerModalConfig] = useState(null);
 
-  const { shopName } = useShop();
+  const { shopName, dataVersion } = useShop();
   const navigation = useNavigation();
 
   // Keep state synced whenever a new customer or enquiry is navigated to
@@ -199,7 +199,7 @@ export default function CustomerDetailsScreen({ route }) {
   useFocusEffect(
     useCallback(() => {
       loadCustomerAndRepairs();
-    }, [loadCustomerAndRepairs])
+    }, [loadCustomerAndRepairs, dataVersion])
   );
 
   if (!customer) {

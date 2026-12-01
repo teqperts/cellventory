@@ -12,6 +12,8 @@ export const ShopContext = createContext({
   updateShopName: async () => {},
   isProfileModalOpen: false,
   setIsProfileModalOpen: () => {},
+  dataVersion: 0,
+  notifyDataRestored: () => {},
 });
 
 export function normalizeAuthIdentifier(input) {
@@ -48,6 +50,11 @@ export function ShopProvider({ children, registeredShopName }) {
   const [shopName, setShopName] = useState('My Shop');
   const [userEmail, setUserEmail] = useState('');
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+  const [dataVersion, setDataVersion] = useState(0);
+
+  const notifyDataRestored = () => {
+    setDataVersion((prev) => prev + 1);
+  };
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
@@ -112,6 +119,8 @@ export function ShopProvider({ children, registeredShopName }) {
         updateShopName,
         isProfileModalOpen,
         setIsProfileModalOpen,
+        dataVersion,
+        notifyDataRestored,
       }}
     >
       {children}

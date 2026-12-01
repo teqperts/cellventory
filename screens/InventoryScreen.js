@@ -23,6 +23,7 @@ import QuickRestockModal from '../components/QuickRestockModal';
 import QuickSaleModal from '../components/QuickSaleModal';
 import SearchBar from '../components/SearchBar';
 import { borderRadius, colors, layout, shadows } from '../constants/theme';
+import { useShop } from '../context/ShopContext';
 import {
   adjustItemQuantity,
   computeFinancialSummary,
@@ -51,6 +52,7 @@ const SORT_OPTIONS = [
 
 export default function InventoryScreen({ route }) {
   const navigation = useNavigation();
+  const { dataVersion } = useShop();
   const [items, setItems] = useState([]);
   const [summary, setSummary] = useState({
     total_items: 0,
@@ -101,7 +103,7 @@ export default function InventoryScreen({ route }) {
   useFocusEffect(
     useCallback(() => {
       loadData();
-    }, [loadData])
+    }, [loadData, dataVersion])
   );
 
   const onRefresh = useCallback(async () => {

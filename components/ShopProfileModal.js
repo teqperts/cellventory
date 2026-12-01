@@ -23,12 +23,13 @@ import {
   downloadLatestBackup,
   getLocalBackupMeta,
   recordBackupFailure,
+  recordRestoredBackupMeta,
   restoreDatabaseSnapshot,
   uploadBackupToCloud,
 } from '../services/BackupService';
 
 export default function ShopProfileModal() {
-  const { shopName, userEmail, isProfileModalOpen, setIsProfileModalOpen } = useShop();
+  const { shopName, userEmail, isProfileModalOpen, setIsProfileModalOpen, notifyDataRestored } = useShop();
   const { checkingForUpdate, checkForAppUpdates } = useAppUpdate();
   const [backupMeta, setBackupMeta] = useState(null);
   const [backingUp, setBackingUp] = useState(false);
@@ -54,7 +55,7 @@ export default function ShopProfileModal() {
       setBackupMeta(meta);
       Alert.alert(
         '☁️ Backup Successful',
-        `Secured to cloud:\n• ${snapshot.stats.items_count} items\n• ${snapshot.stats.customers_count} customers\n• ${snapshot.stats.repairs_count} repairs\n• ${snapshot.stats.sales_count} sales\n• ${snapshot.stats.inventory_movements_count} stock movements`
+        `Secured to cloud:\n• ${snapshot.stats.items_count} items\n• ${snapshot.stats.customers_count} customers\n• ${snapshot.stats.devices_count ?? 0} devices\n• ${snapshot.stats.enquiries_count ?? 0} enquiries\n• ${snapshot.stats.repairs_count} repairs\n• ${snapshot.stats.sales_count} sales\n• ${snapshot.stats.inventory_movements_count} stock movements`
       );
     } catch (err) {
       const failedMeta = await recordBackupFailure(err);
@@ -79,9 +80,14 @@ export default function ShopProfileModal() {
             try {
               const snapshot = await downloadLatestBackup();
               const result = await restoreDatabaseSnapshot(snapshot);
+              const restoredMeta = await recordRestoredBackupMeta(snapshot);
+              if (restoredMeta) setBackupMeta(restoredMeta);
+              if (typeof notifyDataRestored === 'function') {
+                notifyDataRestored();
+              }
               Alert.alert(
                 '✅ Restore Complete',
-                `Successfully restored:\n• ${result.restored_items} items\n• ${result.restored_customers} customers\n• ${result.restored_repairs} repairs\n• ${result.restored_sales} sales\n• ${result.restored_movements} stock movements`
+                `Successfully restored:\n• ${result.restored_items} items\n• ${result.restored_customers} customers\n• ${result.restored_devices ?? 0} devices\n• ${result.restored_enquiries ?? 0} enquiries\n• ${result.restored_repairs} repairs\n• ${result.restored_sales} sales\n• ${result.restored_movements} stock movements`
               );
               setIsProfileModalOpen(false);
             } catch (err) {

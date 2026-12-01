@@ -9,6 +9,7 @@ import QuickRestockModal from '../components/QuickRestockModal';
 import QuickSaleModal from '../components/QuickSaleModal';
 import ScreenWrapper from '../components/ScreenWrapper';
 import { borderRadius, colors, shadows } from '../constants/theme';
+import { useShop } from '../context/ShopContext';
 import {
   adjustItemQuantity,
   deleteItem,
@@ -39,6 +40,7 @@ export default function ItemDetailsScreen({ route }) {
   const [restockModalVisible, setRestockModalVisible] = useState(false);
   const [editModalVisible, setEditModalVisible] = useState(false);
   const navigation = useNavigation();
+  const { dataVersion } = useShop();
 
   const loadItemSales = useCallback(async (itemId) => {
     if (!itemId) return;
@@ -89,7 +91,7 @@ export default function ItemDetailsScreen({ route }) {
       if (initialItem?.id) {
         refreshCurrentItem(initialItem.id);
       }
-    }, [initialItem?.id, refreshCurrentItem])
+    }, [initialItem?.id, refreshCurrentItem, dataVersion])
   );
 
   if (!item) {
