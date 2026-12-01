@@ -25,6 +25,7 @@ import {
   addRepair,
   convertEnquiryToRepair,
   findOrCreateCustomer,
+  findOrCreateDevice,
   formatTokenNumber,
   getDeviceByIMEI,
   recordSale,
@@ -315,18 +316,28 @@ export default function CustomerModal({
       return true;
     }
 
-    const idCheck = validateEntryIdentifier({ phone, imei });
-    if (!idCheck.valid && !(actionType === 'Purchase' && sourceInquiryId)) {
-      setErrorMessage(idCheck.error);
-      return false;
-    }
+    const cleanPhoneDigits = phone.replace(/[^0-9]/g, '');
+    const cleanImeiDigits = cleanIMEI(imei);
 
     if (actionType === 'Enquiry') {
+      const idCheck = validateEntryIdentifier({ phone, imei });
+      if (!idCheck.valid) {
+        setErrorMessage(idCheck.error);
+        return false;
+      }
       if (!enquiryNotes.trim()) {
-        setErrorMessage('Please enter the customer enquiry notes or query.');
+        setErrorMessage('Please enter the enquiry notes or query.');
         return false;
       }
     } else if (actionType === 'Repair') {
+      if (cleanPhoneDigits.length < 10) {
+        setErrorMessage('A valid 10-digit Mobile Number is required for a Repair job.');
+        return false;
+      }
+      if (cleanImeiDigits && cleanImeiDigits.length < 14) {
+        setErrorMessage('Please enter a valid 14-15 digit IMEI Number or leave it blank.');
+        return false;
+      }
       const dev = repairDevice || enquiryDevice || matchedCustomer?.device_model;
       if (!dev || !dev.trim()) {
         setErrorMessage('Device model is required for a Repair job.');
@@ -337,6 +348,14 @@ export default function CustomerModal({
         return false;
       }
     } else if (actionType === 'Purchase') {
+      if (cleanPhoneDigits.length < 10) {
+        setErrorMessage('A valid 10-digit Mobile Number is required for a Purchase.');
+        return false;
+      }
+      if (cleanImeiDigits && cleanImeiDigits.length < 14) {
+        setErrorMessage('Please enter a valid 14-15 digit IMEI Number or leave it blank.');
+        return false;
+      }
       const itemName = selectedItem ? selectedItem.name : itemQuery.trim();
       if (!itemName) {
         setErrorMessage('Please select or enter the item being purchased.');
@@ -517,6 +536,15 @@ export default function CustomerModal({
         }
         const inquiryIdForSale = sourceInquiryId || null;
 
+        const ensuredCustomer =
+          saleCustomer && saleCustomer.id && !sourceInquiryId
+            ? saleCustomer
+            : await findOrCreateCustomer({
+                name: saleCustomer?.customer_name || saleCustomer?.name || finalName,
+                phone: cleanPhoneDigits,
+                alt_phone: cleanAltPhoneDigits,
+              });
+
         const saleRes = await recordSale({
           item_id: selectedItem?.id || null,
           item_name: itemName,
@@ -525,18 +553,17 @@ export default function CustomerModal({
           cost_price: selectedItem?.cost_price || 0,
           sold_price: priceNum,
           payment_mode: paymentMode,
-          customer_name: saleCustomer?.customer_name || saleCustomer?.name || finalName,
-          customer_phone: cleanPhoneDigits || saleCustomer?.customer_phone || saleCustomer?.phone || '',
-          customer_id: sourceInquiryId ? saleCustomer?.customer_id || null : saleCustomer?.id || null,
+          customer_name: ensuredCustomer?.name || finalName,
+          customer_phone: cleanPhoneDigits || ensuredCustomer?.phone || '',
+          customer_id: ensuredCustomer?.id || null,
           enquiry_id: inquiryIdForSale,
         });
 
-        if (cleanPhoneDigits && !saleCustomer && !sourceInquiryId) {
-          await findOrCreateCustomer({
-            name: finalName,
-            phone: cleanPhoneDigits,
-            alt_phone: cleanAltPhoneDigits,
-            purpose: 'Purchase',
+        if (cleanImeiDigits) {
+          await findOrCreateDevice({
+            customer_id: ensuredCustomer?.id || saleRes?.customer_id || null,
+            imei: cleanImeiDigits,
+            model: itemName,
           });
         }
 
@@ -572,7 +599,7 @@ export default function CustomerModal({
                   ? actionType === 'Repair'
                     ? 'Convert Enquiry to Repair'
                     : 'Convert Enquiry to Purchase'
-                  : '⚡ New Customer Entry'}
+                  : '⚡ Quick Entry'}
               </Text>
               <Text style={styles.modalSub}>
                 {isEditMode

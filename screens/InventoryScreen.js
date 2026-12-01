@@ -627,6 +627,7 @@ export default function InventoryScreen({ route }) {
         style={styles.fab}
         onPress={() => setQuickEntryVisible(true)}
         activeOpacity={0.85}
+        accessibilityLabel="Quick Entry"
         testID="global-fab-btn"
       >
         <Feather name="plus" size={26} color={colors.textInverse} />

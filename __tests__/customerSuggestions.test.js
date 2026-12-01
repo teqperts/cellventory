@@ -56,9 +56,9 @@ describe('Customer Phone Auto-Suggestions & Inquiry Conversion', () => {
   });
 
   describe('convertEnquiryToRepair()', () => {
-    it('converts an enquiry into a customer, device, and repair with enquiry_id', async () => {
+    it('converts an enquiry into a customer, device, and repair with enquiry_id when IMEI is provided', async () => {
       const mockCust = { id: 12, name: 'Rahul Verma', phone: '9812345678' };
-      const mockDevice = { id: 5, customer_id: 12, model: 'iPhone 13', imei: '' };
+      const mockDevice = { id: 5, customer_id: 12, model: 'iPhone 13', imei: '862900030123457' };
 
       // findOrCreateCustomer -> existing customer
       mockGetFirstAsync.mockResolvedValueOnce(mockCust);
@@ -75,6 +75,7 @@ describe('Customer Phone Auto-Suggestions & Inquiry Conversion', () => {
         name: 'Rahul Verma',
         phone: '9812345678',
         device_model: 'iPhone 13',
+        imei: '862900030123457',
         notes: 'OLED screen replacement',
       });
 
@@ -88,6 +89,28 @@ describe('Customer Phone Auto-Suggestions & Inquiry Conversion', () => {
       );
       expect(result.closedEnquiryId).toBe(21);
       expect(result.repair.id).toBe(88);
+    });
+
+    it('converts an enquiry without IMEI into a customer and repair with device_id = null', async () => {
+      const mockCust = { id: 12, name: 'Rahul Verma', phone: '9812345678' };
+
+      mockGetFirstAsync.mockResolvedValueOnce(mockCust);
+      mockRunAsync.mockResolvedValueOnce({ lastInsertRowId: 89 });
+      mockRunAsync.mockResolvedValueOnce({ changes: 1 });
+      mockGetFirstAsync.mockResolvedValueOnce(mockCust);
+
+      const result = await dbHelper.convertEnquiryToRepair(22, {
+        name: 'Rahul Verma',
+        phone: '9812345678',
+        device_model: 'iPhone 13',
+        notes: 'OLED screen replacement',
+      });
+
+      expect(mockRunAsync).toHaveBeenCalledWith(
+        expect.stringContaining('INSERT INTO repairs'),
+        expect.arrayContaining([12, null, 22, 'iPhone 13'])
+      );
+      expect(result.repair.device_id).toBeNull();
     });
 
     it('throws error if enquiry ID is missing', async () => {

@@ -23,6 +23,7 @@ import {
   getDeliveriesDueToday,
   getHomeDashboardStats,
   getNextActionSuggestions,
+  getOpenEnquiries,
   lookupIMEI,
   searchItems,
   updateRepairStatus,
@@ -35,6 +36,7 @@ export default function HomeScreen() {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
   const [stats, setStats] = useState({ dueToday: 0, inProgress: 0, lowStock: 0 });
+  const [openEnquiryCount, setOpenEnquiryCount] = useState(0);
   const [todayDeliveries, setTodayDeliveries] = useState([]);
   const [nextActions, setNextActions] = useState({
     pendingInquiries: [],
@@ -48,12 +50,14 @@ export default function HomeScreen() {
 
   const loadDashboardData = async () => {
     try {
-      const [statsData, deliveries, actions] = await Promise.all([
+      const [statsData, deliveries, actions, openEnqs] = await Promise.all([
         getHomeDashboardStats(),
         getDeliveriesDueToday(),
         getNextActionSuggestions(),
+        getOpenEnquiries(),
       ]);
       setStats(statsData || { dueToday: 0, inProgress: 0, lowStock: 0 });
+      setOpenEnquiryCount((openEnqs || []).length);
       setTodayDeliveries(deliveries || []);
       setNextActions(
         actions || {
@@ -372,6 +376,27 @@ export default function HomeScreen() {
             <Feather name="chevron-right" size={20} color={colors.textSecondary} />
           </TouchableOpacity>
 
+          {/* Enquiries Entry Banner */}
+          <TouchableOpacity
+            style={styles.enquiriesLink}
+            onPress={() => navigation.navigate('EnquiriesScreen')}
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel={`View ${openEnquiryCount} unconverted enquiries`}
+          >
+            <View style={styles.enquiriesLinkIcon}>
+              <Feather name="help-circle" size={17} color={colors.lowStock} />
+            </View>
+            <View style={styles.enquiriesLinkText}>
+              <Text style={styles.enquiriesLinkTitle}>Enquiries</Text>
+              <Text style={styles.enquiriesLinkSubtitle}>Not yet converted to repair or purchase</Text>
+            </View>
+            <View style={styles.enquiriesLinkCount}>
+              <Text style={styles.enquiriesLinkCountText}>{openEnquiryCount}</Text>
+            </View>
+            <Feather name="chevron-right" size={18} color={colors.textMuted} />
+          </TouchableOpacity>
+
           {/* SECTION 1: Deliveries & Pickups Today */}
           <View style={styles.sectionHeaderRow}>
             <View style={styles.sectionTitleRow}>
@@ -609,7 +634,7 @@ export default function HomeScreen() {
         onScan={handleScanIMEI}
       />
 
-      {/* Global + Customer Entry Floating Action Button */}
+      {/* Global + Quick Entry Floating Action Button */}
       <TouchableOpacity
         style={styles.fab}
         onPress={() => {
@@ -617,7 +642,7 @@ export default function HomeScreen() {
           setQuickEntryVisible(true);
         }}
         activeOpacity={0.85}
-        accessibilityLabel="Add Customer Entry"
+        accessibilityLabel="Quick Entry"
       >
         <Feather name="plus" size={24} color={colors.textInverse} />
       </TouchableOpacity>
@@ -813,6 +838,54 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: colors.textSecondary,
     marginTop: 2,
+  },
+  enquiriesLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 14,
+    padding: 12,
+    backgroundColor: colors.surface,
+    borderRadius: borderRadius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    ...shadows.card,
+  },
+  enquiriesLinkIcon: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.lowStockBg,
+    borderRadius: borderRadius.full,
+    marginRight: 12,
+  },
+  enquiriesLinkText: {
+    flex: 1,
+  },
+  enquiriesLinkTitle: {
+    color: colors.textPrimary,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  enquiriesLinkSubtitle: {
+    color: colors.textSecondary,
+    fontSize: 11,
+    marginTop: 2,
+  },
+  enquiriesLinkCount: {
+    minWidth: 26,
+    height: 26,
+    paddingHorizontal: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.lowStockBg,
+    borderRadius: borderRadius.full,
+    marginRight: 8,
+  },
+  enquiriesLinkCountText: {
+    color: colors.lowStock,
+    fontSize: 12,
+    fontWeight: '800',
   },
   sectionHeaderRow: {
     flexDirection: 'row',

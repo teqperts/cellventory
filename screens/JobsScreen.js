@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 
+import CustomerModal from '../components/CustomerModal';
 import EmptyState from '../components/EmptyState';
 import FilterChipBar from '../components/FilterChipBar';
 import IMEIScannerModal from '../components/IMEIScannerModal';
@@ -39,6 +40,7 @@ export default function JobsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [scannerVisible, setScannerVisible] = useState(false);
+  const [quickEntryVisible, setQuickEntryVisible] = useState(false);
 
   const loadData = useCallback(async () => {
     try {
@@ -231,6 +233,25 @@ export default function JobsScreen() {
         onClose={() => setScannerVisible(false)}
         onScan={handleScanCode}
       />
+
+      {/* Global + Quick Entry Floating Action Button */}
+      <TouchableOpacity
+        style={styles.fab}
+        onPress={() => setQuickEntryVisible(true)}
+        activeOpacity={0.85}
+        accessibilityLabel="Quick Entry"
+      >
+        <Feather name="plus" size={24} color={colors.textInverse} />
+      </TouchableOpacity>
+
+      <CustomerModal
+        visible={quickEntryVisible}
+        onClose={() => setQuickEntryVisible(false)}
+        onSuccess={() => {
+          setQuickEntryVisible(false);
+          loadData();
+        }}
+      />
     </View>
   );
 }
@@ -275,7 +296,7 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingHorizontal: layout.screenPaddingH,
-    paddingBottom: 24,
+    paddingBottom: 85,
     flexGrow: 1,
   },
   jobCard: {
@@ -372,5 +393,17 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  fab: {
+    position: 'absolute',
+    bottom: 20,
+    right: 20,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...shadows.floating,
   },
 });

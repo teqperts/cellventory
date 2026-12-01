@@ -85,6 +85,39 @@ describe('Customer Management Business Logic & Database', () => {
       expect(result.status).toBe('Open');
       expect(result.estimated_cost).toBe(1500);
     });
+
+    it('links customer_id and leaves device_id = null when phone is provided without IMEI', async () => {
+      mockGetFirstAsync.mockResolvedValueOnce({ id: 7, name: 'Anita', phone: '9876543210' }); // findOrCreateCustomer
+      mockRunAsync.mockResolvedValueOnce({ lastInsertRowId: 16, changes: 1 }); // INSERT INTO enquiries
+
+      const result = await dbHelper.addEnquiry({
+        customer_phone: '9876543210',
+        customer_name: 'Anita',
+        device_model: 'Samsung S24',
+        notes: 'Battery price enquiry',
+      });
+
+      expect(result.customer_id).toBe(7);
+      expect(result.device_id).toBeNull();
+    });
+
+    it('links both customer_id and device_id when both phone and IMEI are provided', async () => {
+      mockGetFirstAsync
+        .mockResolvedValueOnce({ id: 7, name: 'Anita', phone: '9876543210' }) // findOrCreateCustomer
+        .mockResolvedValueOnce({ id: 9, customer_id: 7, imei: '862900030123457', model: 'Samsung S24' }); // findOrCreateDevice
+      mockRunAsync.mockResolvedValueOnce({ lastInsertRowId: 17, changes: 1 }); // INSERT INTO enquiries
+
+      const result = await dbHelper.addEnquiry({
+        customer_phone: '9876543210',
+        customer_name: 'Anita',
+        imei: '862900030123457',
+        device_model: 'Samsung S24',
+        notes: 'Screen replacement enquiry',
+      });
+
+      expect(result.customer_id).toBe(7);
+      expect(result.device_id).toBe(9);
+    });
   });
 
   describe('getCustomerByPhone()', () => {

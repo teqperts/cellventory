@@ -1215,10 +1215,20 @@ export async function addEnquiry(form) {
   ).replace(/[^0-9.]/g, '');
   const parsedCost = cleanCostStr && !isNaN(cleanCostStr) ? parseFloat(cleanCostStr) : 0;
 
+  let resolvedCustomerId = customer_id || null;
+  if (!resolvedCustomerId && cleanPhone) {
+    const cust = await findOrCreateCustomer({
+      name: cleanName,
+      phone: cleanPhone,
+      alt_phone: (alt_phone || '').trim(),
+    });
+    if (cust) resolvedCustomerId = cust.id;
+  }
+
   let resolvedDeviceId = device_id || null;
-  if (!resolvedDeviceId && (cleanModel || cleanImei)) {
+  if (!resolvedDeviceId && cleanImei) {
     const dev = await findOrCreateDevice({
-      customer_id: customer_id || null,
+      customer_id: resolvedCustomerId,
       imei: cleanImei,
       model: cleanModel,
     });
@@ -1234,7 +1244,7 @@ export async function addEnquiry(form) {
       created_at, updated_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
-      customer_id || null,
+      resolvedCustomerId,
       resolvedDeviceId,
       cleanName,
       cleanPhone,
@@ -1252,7 +1262,7 @@ export async function addEnquiry(form) {
 
   return {
     id: result.lastInsertRowId,
-    customer_id: customer_id || null,
+    customer_id: resolvedCustomerId,
     device_id: resolvedDeviceId,
     customer_name: cleanName,
     customer_phone: cleanPhone,
@@ -1403,7 +1413,7 @@ export async function addRepair(form) {
   const cleanModel = device_model.trim();
   const cleanImei = (imei || '').trim();
   let resolvedDeviceId = device_id || null;
-  if (!resolvedDeviceId) {
+  if (!resolvedDeviceId && cleanImei) {
     const dev = await findOrCreateDevice({
       customer_id,
       imei: cleanImei,
@@ -1669,12 +1679,15 @@ export async function convertEnquiryToRepair(enquiryId, form) {
     notes,
   });
 
-  // 2. Find or create device record
-  const device = await findOrCreateDevice({
-    customer_id: customer.id,
-    imei,
-    model: device_model || 'Device',
-  });
+  // 2. Find or create device record only if IMEI is available
+  const cleanImei = (imei || '').trim();
+  const device = cleanImei
+    ? await findOrCreateDevice({
+        customer_id: customer.id,
+        imei: cleanImei,
+        model: device_model || 'Device',
+      })
+    : null;
 
   // 3. Create repair linked to customer, device, and enquiry_id
   const repairRecord = await addRepair({

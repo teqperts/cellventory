@@ -24,7 +24,6 @@ import { borderRadius, colors, layout, shadows } from '../constants/theme';
 import {
   getAllCustomers,
   getAllRepairs,
-  getOpenEnquiries,
   updateRepairStatus,
 } from '../database/Helper';
 import { formatIMEI } from '../utils/imei';
@@ -49,7 +48,6 @@ export default function CustomersScreen() {
   const [customers, setCustomers] = useState([]);
   const [search, setSearch] = useState('');
   const [activeFilter, setActiveFilter] = useState('all');
-  const [unconvertedEnquiryCount, setUnconvertedEnquiryCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [scannerVisible, setScannerVisible] = useState(false);
@@ -60,13 +58,11 @@ export default function CustomersScreen() {
   const loadData = async () => {
     try {
       setLoading(true);
-      const [allCusts, allReps, openEnqs] = await Promise.all([
+      const [allCusts, allReps] = await Promise.all([
         getAllCustomers(),
         getAllRepairs(),
-        getOpenEnquiries(),
       ]);
       const directoryRecords = allCusts || [];
-      setUnconvertedEnquiryCount((openEnqs || []).length);
 
       const today = new Date().toISOString().split('T')[0];
 
@@ -525,26 +521,6 @@ export default function CustomersScreen() {
         containerStyle={styles.searchBarContainer}
       />
 
-      <TouchableOpacity
-        style={styles.enquiriesLink}
-        onPress={() => navigation.navigate('EnquiriesScreen')}
-        activeOpacity={0.75}
-        accessibilityRole="button"
-        accessibilityLabel={`View ${unconvertedEnquiryCount} unconverted enquiries`}
-      >
-        <View style={styles.enquiriesLinkIcon}>
-          <Feather name="help-circle" size={17} color={colors.lowStock} />
-        </View>
-        <View style={styles.enquiriesLinkText}>
-          <Text style={styles.enquiriesLinkTitle}>Enquiries</Text>
-          <Text style={styles.enquiriesLinkSubtitle}>Not yet converted to repair or purchase</Text>
-        </View>
-        <View style={styles.enquiriesLinkCount}>
-          <Text style={styles.enquiriesLinkCountText}>{unconvertedEnquiryCount}</Text>
-        </View>
-        <Feather name="chevron-right" size={18} color={colors.textMuted} />
-      </TouchableOpacity>
-
       {/* Horizontal Status Filter Chips */}
       <FilterChipBar
         filters={FILTER_CHIPS.map((chip) => ({
@@ -587,12 +563,12 @@ export default function CustomersScreen() {
         />
       )}
 
-      {/* Global + Customer Entry Floating Action Button */}
+      {/* Global + Quick Entry Floating Action Button */}
       <TouchableOpacity
         style={styles.fab}
         onPress={() => setCustomerModalConfig({ mode: 'create' })}
         activeOpacity={0.85}
-        accessibilityLabel="Add Customer Entry"
+        accessibilityLabel="Quick Entry"
       >
         <Feather name="plus" size={24} color={colors.textInverse} />
       </TouchableOpacity>
@@ -635,55 +611,6 @@ const styles = StyleSheet.create({
     marginHorizontal: layout.screenPaddingH,
     marginTop: 12,
     marginBottom: 8,
-  },
-  enquiriesLink: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginHorizontal: 16,
-    marginBottom: 8,
-    padding: 10,
-    backgroundColor: colors.surface,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    ...shadows.card,
-  },
-  enquiriesLinkIcon: {
-    width: 34,
-    height: 34,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.lowStockBg,
-    borderRadius: borderRadius.full,
-    marginRight: 10,
-  },
-  enquiriesLinkText: {
-    flex: 1,
-  },
-  enquiriesLinkTitle: {
-    color: colors.textPrimary,
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  enquiriesLinkSubtitle: {
-    color: colors.textSecondary,
-    fontSize: 11,
-    marginTop: 1,
-  },
-  enquiriesLinkCount: {
-    minWidth: 24,
-    height: 24,
-    paddingHorizontal: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.lowStockBg,
-    borderRadius: borderRadius.full,
-    marginRight: 8,
-  },
-  enquiriesLinkCountText: {
-    color: colors.lowStock,
-    fontSize: 11,
-    fontWeight: '800',
   },
   listContent: {
     paddingHorizontal: layout.screenPaddingH,
