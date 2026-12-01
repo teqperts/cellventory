@@ -68,7 +68,6 @@ export async function getDatabase() {
       alt_phone TEXT,
       device_model TEXT,
       imei TEXT,
-      enquiry_type TEXT DEFAULT 'Enquiry',
       notes TEXT,
       status TEXT DEFAULT 'Open',
       estimated_cost REAL DEFAULT 0,
@@ -191,6 +190,7 @@ export async function getDatabase() {
         'ALTER TABLE repairs ADD COLUMN enquiry_id INTEGER REFERENCES enquiries(id) ON DELETE SET NULL;',
         'ALTER TABLE sales ADD COLUMN enquiry_id INTEGER REFERENCES enquiries(id) ON DELETE SET NULL;',
         'ALTER TABLE sales ADD COLUMN notes TEXT;',
+        'ALTER TABLE enquiries DROP COLUMN enquiry_type;',
       ]) {
         try {
           await db.execAsync(stmt);
@@ -1196,8 +1196,6 @@ export async function addEnquiry(form) {
     alt_phone = '',
     device_model = '',
     imei = '',
-    enquiry_type = 'Enquiry',
-    purpose = '',
     notes = '',
     status = 'Open',
     estimated_cost = 0,
@@ -1207,7 +1205,6 @@ export async function addEnquiry(form) {
   const cleanName = String(customer_name || name || '').trim() || 'Walk-in Customer';
   const cleanModel = String(device_model || '').trim();
   const cleanImei = String(imei || '').trim();
-  const cleanType = String(enquiry_type || purpose || 'Enquiry').trim();
   const cleanStatus = String(status || 'Open').trim();
 
   const cleanCostStr = String(
@@ -1235,14 +1232,18 @@ export async function addEnquiry(form) {
     if (dev) resolvedDeviceId = dev.id;
   }
 
+  if (!resolvedCustomerId && !resolvedDeviceId) {
+    throw new Error('Enquiry must reference a customer or a device.');
+  }
+
   const now = new Date().toISOString();
   const db = await getDatabase();
   const result = await db.runAsync(
     `INSERT INTO enquiries (
       customer_id, device_id, customer_name, customer_phone, alt_phone,
-      device_model, imei, enquiry_type, notes, status, estimated_cost,
+      device_model, imei, notes, status, estimated_cost,
       created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       resolvedCustomerId,
       resolvedDeviceId,
@@ -1251,7 +1252,6 @@ export async function addEnquiry(form) {
       (alt_phone || '').trim(),
       cleanModel,
       cleanImei,
-      cleanType,
       (notes || '').trim(),
       cleanStatus,
       parsedCost,
@@ -1269,7 +1269,6 @@ export async function addEnquiry(form) {
     alt_phone: (alt_phone || '').trim(),
     device_model: cleanModel,
     imei: cleanImei,
-    enquiry_type: cleanType,
     notes: (notes || '').trim(),
     status: cleanStatus,
     estimated_cost: parsedCost,
@@ -1310,7 +1309,6 @@ export async function updateEnquiry(id, form) {
     alt_phone = '',
     device_model = '',
     imei = '',
-    enquiry_type = 'Enquiry',
     notes = '',
     status = 'Open',
     estimated_cost = 0,
@@ -1332,7 +1330,6 @@ export async function updateEnquiry(id, form) {
       alt_phone = ?,
       device_model = ?,
       imei = ?,
-      enquiry_type = ?,
       notes = ?,
       status = ?,
       estimated_cost = ?,
@@ -1344,7 +1341,6 @@ export async function updateEnquiry(id, form) {
       (alt_phone || '').trim(),
       (device_model || '').trim(),
       (imei || '').trim(),
-      (enquiry_type || 'Enquiry').trim(),
       (notes || '').trim(),
       (status || 'Open').trim(),
       parsedCost,
@@ -1834,7 +1830,10 @@ export async function getNextActionSuggestions() {
 
   // 1. Pending Enquiries needing follow-up (created in last 7 days, excluding closed/converted)
   const pendingInquiries = await db.getAllAsync(
-    `SELECT * FROM enquiries
+    `SELECT *,
+            COALESCE(NULLIF(customer_name, ''), 'Walk-in Enquiry') AS name,
+            customer_phone AS phone
+     FROM enquiries
      WHERE status NOT IN ('converted', 'Converted', 'closed', 'Closed')
        AND (closed_at IS NULL OR closed_at = '')
        AND created_at >= date('now', '-7 days')

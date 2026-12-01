@@ -51,7 +51,7 @@ describe('Home Screen Daily Operations & Next Actions', () => {
 
   describe('getNextActionSuggestions()', () => {
     it('aggregates pending inquiries, critical low stock, and overdue repairs', async () => {
-      const mockInquiries = [{ id: 10, customer_name: 'Amit', enquiry_type: 'Enquiry' }];
+      const mockInquiries = [{ id: 10, customer_name: 'Amit', name: 'Amit' }];
       const mockStock = [{ id: 5, name: 'Screen iPhone 13', quantity: 1 }];
       const mockOverdue = [{ id: 8, name: 'Sunil', delivery_date: '2026-11-19' }];
 

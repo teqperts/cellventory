@@ -26,6 +26,7 @@ import {
   deleteRepair,
   formatTokenNumber,
   getCustomerById,
+  getEnquiryById,
   getRepairsByCustomerId,
   updateCustomer,
   updateRepairStatus,
@@ -33,12 +34,34 @@ import {
 import { formatIMEI } from '../utils/imei';
 import { isUnconvertedEnquiry } from '../utils/enquiries';
 
+const normalizeEnquiryProfile = (enq) => {
+  if (!enq) return null;
+  const rawStatus = enq.status || 'Open';
+  const lowerStatus = String(rawStatus).toLowerCase();
+  const isClosed = lowerStatus === 'converted' || lowerStatus === 'closed' || Boolean(enq.closed_at);
+  return {
+    ...enq,
+    id: enq.id,
+    enquiry_id: enq.id,
+    customer_id: enq.customer_id || null,
+    name: enq.customer_name || enq.name || 'Walk-in Enquiry',
+    phone: enq.customer_phone || enq.phone || '',
+    isEnquiry: true,
+    status: isClosed ? 'Converted' : 'Enquiry',
+    rawStatus,
+  };
+};
+
 export default function CustomerDetailsScreen({ route }) {
-  const initialCustomer = route.params?.customer;
+  const incomingEnquiry = route.params?.enquiry;
+  const incomingEnquiryId = route.params?.enquiryId || incomingEnquiry?.id;
   const incomingParam = route.params?.customer;
+  const isEnquiryRoute = Boolean(incomingEnquiryId || incomingEnquiry || incomingParam?.isEnquiry);
   const selectedRepairId = route.params?.repairId;
   const isJobDetail = selectedRepairId != null;
-  const [customer, setCustomer] = useState(incomingParam);
+  const [customer, setCustomer] = useState(
+    isEnquiryRoute ? normalizeEnquiryProfile(incomingEnquiry || incomingParam) : incomingParam
+  );
   const [repairs, setRepairs] = useState([]);
   const [loadingRepairs, setLoadingRepairs] = useState(false);
   const [addDeviceVisible, setAddDeviceVisible] = useState(false);
@@ -49,14 +72,50 @@ export default function CustomerDetailsScreen({ route }) {
   const { shopName } = useShop();
   const navigation = useNavigation();
 
-  // Keep state synced whenever a new customer is navigated to
+  // Keep state synced whenever a new customer or enquiry is navigated to
   useEffect(() => {
-    if (route.params?.customer) {
+    if (isEnquiryRoute) {
+      setCustomer(normalizeEnquiryProfile(incomingEnquiry || incomingParam));
+    } else if (route.params?.customer) {
       setCustomer(route.params.customer);
     }
-  }, [route.params?.customer]);
+  }, [route.params?.customer, route.params?.enquiry, route.params?.enquiryId, isEnquiryRoute]);
 
   const loadCustomerAndRepairs = useCallback(async () => {
+    if (isEnquiryRoute) {
+      const targetEnquiryId = incomingEnquiryId || customer?.enquiry_id || customer?.id;
+      try {
+        setLoadingRepairs(true);
+        const latestEnq = targetEnquiryId ? await getEnquiryById(targetEnquiryId) : null;
+        const resolvedEnq = normalizeEnquiryProfile(latestEnq || incomingEnquiry || incomingParam || customer);
+        if (resolvedEnq) {
+          setCustomer(resolvedEnq);
+          setRepairs([
+            {
+              id: resolvedEnq.enquiry_id || resolvedEnq.id,
+              enquiry_id: resolvedEnq.enquiry_id || resolvedEnq.id,
+              customer_id: resolvedEnq.customer_id,
+              device_model: resolvedEnq.device_model || 'General Enquiry',
+              imei: resolvedEnq.imei || '',
+              issue: resolvedEnq.notes || '',
+              status: resolvedEnq.status,
+              estimated_cost: resolvedEnq.estimated_cost || 0,
+              notes: resolvedEnq.notes || '',
+              closed_at: resolvedEnq.closed_at || null,
+              isInquiry: true,
+            },
+          ]);
+        } else {
+          setRepairs([]);
+        }
+      } catch (e) {
+        console.error('Error loading enquiry details:', e);
+      } finally {
+        setLoadingRepairs(false);
+      }
+      return;
+    }
+
     const custId = route.params?.customer?.customer_id || route.params?.customer?.id || customer?.customer_id || customer?.id;
     if (!custId) {
       if (route.params?.customer) setCustomer(route.params.customer);
@@ -175,7 +234,13 @@ export default function CustomerDetailsScreen({ route }) {
     }
   });
   const totalBalanceDue = Math.max(0, totalEstimated - totalAdvance);
-  const isEnquiryProfile = isUnconvertedEnquiry(customer);
+  const isEnquiryProfile = isEnquiryRoute || isUnconvertedEnquiry(customer);
+  const isConvertedEnquiryProfile =
+    isEnquiryProfile &&
+    (String(customer?.status || '').toLowerCase() === 'converted' ||
+      String(customer?.status || '').toLowerCase() === 'closed' ||
+      Boolean(customer?.closed_at) ||
+      Boolean(customer?.converted_repair_id));
 
   const getCleanPhone = (phoneStr) => {
     if (!phoneStr) return '';
@@ -398,26 +463,24 @@ export default function CustomerDetailsScreen({ route }) {
                 </Text>
               ) : null}
               <View style={styles.badgeRow}>
-                <View style={styles.deviceCountBadge}>
-                  <Feather name="smartphone" size={11} color={colors.primary} style={{ marginRight: 4 }} />
-                  <Text style={styles.deviceCountText}>
-                    {repairs.length} {repairs.length === 1 ? 'Device' : 'Devices'} Registered
-                  </Text>
-                </View>
-                {((customer.purpose && (customer.purpose.toLowerCase().includes('inquiry') || customer.purpose.toLowerCase().includes('enquiry'))) || customer.status === 'Inquiry' || customer.status === 'Enquiry') && (
+                {!isEnquiryProfile && (
+                  <View style={styles.deviceCountBadge}>
+                    <Feather name="smartphone" size={11} color={colors.primary} style={{ marginRight: 4 }} />
+                    <Text style={styles.deviceCountText}>
+                      {repairs.length} {repairs.length === 1 ? 'Device' : 'Devices'} Registered
+                    </Text>
+                  </View>
+                )}
+                {isEnquiryProfile && !isConvertedEnquiryProfile && (
                   <View style={styles.inquiryBadge}>
                     <Feather name="help-circle" size={11} color={colors.lowStock} style={{ marginRight: 4 }} />
                     <Text style={styles.inquiryBadgeText}>Enquiry / Quote</Text>
                   </View>
                 )}
-                {(customer.status === 'converted' || customer.status === 'Converted' || Boolean(customer.converted_repair_id)) && (
+                {isConvertedEnquiryProfile && (
                   <View style={styles.convertedBadge}>
                     <Feather name="check-circle" size={11} color={colors.inStock} style={{ marginRight: 4 }} />
-                    <Text style={styles.convertedBadgeText}>
-                      {customer.purpose?.toLowerCase().includes('purchase')
-                        ? '✓ Converted to Purchase'
-                        : '✓ Converted to Repair'}
-                    </Text>
+                    <Text style={styles.convertedBadgeText}>✓ Converted / Closed</Text>
                   </View>
                 )}
               </View>
@@ -551,6 +614,12 @@ export default function CustomerDetailsScreen({ route }) {
               repair.status === 'Inquiry' ||
               repair.status === 'Enquiry' ||
               (repair.purpose && (repair.purpose.toLowerCase().includes('inquiry') || repair.purpose.toLowerCase().includes('enquiry')));
+            const isConvertedInquiry =
+              isInquiryItem &&
+              (isConvertedEnquiryProfile ||
+                String(repair.status || '').toLowerCase() === 'converted' ||
+                String(repair.status || '').toLowerCase() === 'closed' ||
+                Boolean(repair.closed_at));
             const isDelivered = repair.status === 'Delivered';
             const isReady = repair.status === 'Ready for Delivery';
             const isOverdue =
@@ -586,7 +655,9 @@ export default function CustomerDetailsScreen({ route }) {
                   <View
                     style={[
                       styles.deviceStatusPill,
-                      isInquiryItem
+                      isConvertedInquiry
+                        ? styles.pillDelivered
+                        : isInquiryItem
                         ? styles.pillInquiry
                         : isDelivered
                         ? styles.pillDelivered
@@ -598,7 +669,9 @@ export default function CustomerDetailsScreen({ route }) {
                     <Text
                       style={[
                         styles.deviceStatusText,
-                        isInquiryItem
+                        isConvertedInquiry
+                          ? styles.textDelivered
+                          : isInquiryItem
                           ? styles.textInquiry
                           : isDelivered
                           ? styles.textDelivered
@@ -607,7 +680,9 @@ export default function CustomerDetailsScreen({ route }) {
                           : styles.textInProgress,
                       ]}
                     >
-                      {isInquiryItem
+                      {isConvertedInquiry
+                        ? '✓ Closed'
+                        : isInquiryItem
                         ? '💡 Enquiry / Quote'
                         : isDelivered
                         ? '✓ Delivered'
@@ -619,12 +694,14 @@ export default function CustomerDetailsScreen({ route }) {
                 </View>
 
                 {/* Token Badge */}
-                <View style={styles.deviceDetailRow}>
-                  <Text style={styles.detailLabel}>Token No:</Text>
-                  <Text style={[styles.detailValue, { fontWeight: '800', color: colors.primary }]}>
-                    #{formatTokenNumber(repair.id)}
-                  </Text>
-                </View>
+                {!isInquiryItem && (
+                  <View style={styles.deviceDetailRow}>
+                    <Text style={styles.detailLabel}>Token No:</Text>
+                    <Text style={[styles.detailValue, { fontWeight: '800', color: colors.primary }]}>
+                      #{formatTokenNumber(repair.id)}
+                    </Text>
+                  </View>
+                )}
 
                 {/* Hardware IMEI Row */}
                 {repair.imei ? (
@@ -708,62 +785,71 @@ export default function CustomerDetailsScreen({ route }) {
                 {/* Action Buttons for this Device */}
                 <View style={styles.deviceCardActions}>
                   {isInquiryItem ? (
-                    (customer.status === 'converted' || customer.status === 'Converted' || Boolean(customer.converted_repair_id) || repair.status === 'converted') ? (
+                    isConvertedInquiry ? (
                       <View style={styles.convertedDeviceBadge}>
                         <Feather name="check-circle" size={13} color={colors.inStock} style={{ marginRight: 5 }} />
-                        <Text style={styles.convertedDeviceBadgeText}>Converted to Repair</Text>
+                        <Text style={styles.convertedDeviceBadgeText}>Enquiry Closed (Converted)</Text>
                       </View>
                     ) : (
-                      <TouchableOpacity
-                        style={styles.convertInquiryBtn}
-                        onPress={() => {
-                          const devModel =
-                            repair.device_model &&
-                            repair.device_model !== 'Device Inquiry' &&
-                            repair.device_model !== 'Device'
-                              ? repair.device_model
-                              : customer.device_model || '';
-                          const imeiVal = repair.imei || customer.imei || '';
-                          const notesVal = repair.issue || repair.notes || customer.notes || '';
-                          const rawEstCost =
-                            repair.estimated_cost && Number(repair.estimated_cost) > 0
-                              ? String(repair.estimated_cost)
-                              : customer.estimated_cost && Number(customer.estimated_cost) > 0
-                              ? String(customer.estimated_cost)
-                              : repair.estimated_cost ? String(repair.estimated_cost) : customer.estimated_cost ? String(customer.estimated_cost) : '';
-                          let finalEstCost = rawEstCost;
-                          if (!finalEstCost && notesVal) {
-                            const match = String(notesVal).match(/(?:quote|estimate|cost|price|₹|rs\.?|inr)[:\s]+(\d+(?:\.\d+)?)/i);
-                            if (match && match[1]) finalEstCost = match[1];
-                          }
-                          const rawAdvPaid =
-                            repair.advance_paid && Number(repair.advance_paid) > 0
-                              ? String(repair.advance_paid)
-                              : customer.advance_paid && Number(customer.advance_paid) > 0
-                              ? String(customer.advance_paid)
-                              : repair.advance_paid ? String(repair.advance_paid) : customer.advance_paid ? String(customer.advance_paid) : '';
-                          const delDate = repair.delivery_date || customer.delivery_date || '';
+                      <>
+                        <TouchableOpacity
+                          style={styles.convertInquiryBtn}
+                          onPress={() => {
+                            const devModel =
+                              repair.device_model &&
+                              repair.device_model !== 'Device Inquiry' &&
+                              repair.device_model !== 'General Enquiry' &&
+                              repair.device_model !== 'Device'
+                                ? repair.device_model
+                                : customer.device_model || '';
+                            const imeiVal = repair.imei || customer.imei || '';
+                            const notesVal = repair.issue || repair.notes || customer.notes || '';
+                            const rawEstCost =
+                              repair.estimated_cost && Number(repair.estimated_cost) > 0
+                                ? String(repair.estimated_cost)
+                                : customer.estimated_cost && Number(customer.estimated_cost) > 0
+                                ? String(customer.estimated_cost)
+                                : '';
+                            let finalEstCost = rawEstCost;
+                            if (!finalEstCost && notesVal) {
+                              const match = String(notesVal).match(/(?:quote|estimate|cost|price|₹|rs\.?|inr)[:\s]+(\d+(?:\.\d+)?)/i);
+                              if (match && match[1]) finalEstCost = match[1];
+                            }
 
-                          setCustomerModalConfig({
-                            mode: 'create',
-                            initialAction: 'Repair',
-                            sourceInquiryId: customer.id,
-                            initialCustomer: {
-                              ...customer,
-                              device_model: devModel,
-                              imei: imeiVal,
-                              notes: notesVal,
-                              estimated_cost: finalEstCost,
-                              advance_paid: rawAdvPaid,
-                              delivery_date: delDate,
-                            },
-                          });
-                        }}
-                        activeOpacity={0.8}
-                      >
-                        <Feather name="arrow-right-circle" size={14} color={colors.textInverse} style={{ marginRight: 6 }} />
-                        <Text style={styles.convertInquiryBtnText}>Convert to Active Repair</Text>
-                      </TouchableOpacity>
+                            setCustomerModalConfig({
+                              mode: 'create',
+                              initialAction: 'Repair',
+                              sourceInquiryId: customer.enquiry_id || customer.id,
+                              initialCustomer: {
+                                ...customer,
+                                device_model: devModel,
+                                imei: imeiVal,
+                                notes: notesVal,
+                                estimated_cost: finalEstCost,
+                              },
+                            });
+                          }}
+                          activeOpacity={0.8}
+                        >
+                          <Feather name="tool" size={13} color={colors.textInverse} style={{ marginRight: 5 }} />
+                          <Text style={styles.convertInquiryBtnText}>Convert to Repair</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={styles.convertSaleBtn}
+                          onPress={() => {
+                            setCustomerModalConfig({
+                              mode: 'create',
+                              initialAction: 'Purchase',
+                              sourceInquiryId: customer.enquiry_id || customer.id,
+                              initialCustomer: customer,
+                            });
+                          }}
+                          activeOpacity={0.8}
+                        >
+                          <Feather name="shopping-bag" size={13} color={colors.textInverse} style={{ marginRight: 5 }} />
+                          <Text style={styles.convertInquiryBtnText}>Convert to Sale</Text>
+                        </TouchableOpacity>
+                      </>
                     )
                   ) : (
                     <>
@@ -1327,7 +1413,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.inStock,
-    paddingHorizontal: 14,
+    paddingHorizontal: 10,
+    height: 36,
+    borderRadius: borderRadius.md,
+    ...shadows.card,
+  },
+  convertSaleBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primary,
+    paddingHorizontal: 10,
     height: 36,
     borderRadius: borderRadius.md,
     ...shadows.card,

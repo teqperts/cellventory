@@ -404,7 +404,6 @@ export default function CustomerModal({
           customer_phone: cleanPhoneDigits,
           alt_phone: cleanAltPhoneDigits,
           customer_name: finalName,
-          enquiry_type: 'Enquiry',
           device_model: dev,
           imei: cleanImeiDigits,
           notes: enquiryNotes.trim(),

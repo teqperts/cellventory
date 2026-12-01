@@ -69,7 +69,12 @@ export default function EnquiriesScreen() {
     <View style={styles.card}>
       <TouchableOpacity
         style={styles.cardMain}
-        onPress={() => navigation.navigate('CustomerDetailsScreen', { customer: item })}
+        onPress={() =>
+          navigation.navigate('CustomerDetailsScreen', {
+            enquiry: item,
+            enquiryId: item.id,
+          })
+        }
         activeOpacity={0.75}
       >
         <View style={styles.cardHeader}>

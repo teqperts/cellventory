@@ -118,6 +118,15 @@ describe('Customer Management Business Logic & Database', () => {
       expect(result.customer_id).toBe(7);
       expect(result.device_id).toBe(9);
     });
+
+    it('rejects adding an enquiry when neither customer nor device is referenced', async () => {
+      await expect(
+        dbHelper.addEnquiry({
+          device_model: 'iPhone 13',
+          notes: 'Just asking price',
+        })
+      ).rejects.toThrow('Enquiry must reference a customer or a device.');
+    });
   });
 
   describe('getCustomerByPhone()', () => {

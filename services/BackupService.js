@@ -321,8 +321,8 @@ export async function restoreDatabaseSnapshot(snapshot) {
       await db.runAsync(
         `INSERT INTO enquiries (
           id, customer_id, device_id, customer_name, customer_phone, alt_phone,
-          device_model, imei, enquiry_type, notes, status, estimated_cost, closed_at, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          device_model, imei, notes, status, estimated_cost, closed_at, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           e.id ?? null,
           e.customer_id ?? null,
@@ -332,7 +332,6 @@ export async function restoreDatabaseSnapshot(snapshot) {
           e.alt_phone ?? null,
           e.device_model ?? null,
           e.imei ?? null,
-          e.enquiry_type ?? 'Enquiry',
           e.notes ?? null,
           e.status ?? 'Open',
           e.estimated_cost ?? 0,

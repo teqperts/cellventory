@@ -161,14 +161,16 @@ export default function HomeScreen() {
   };
 
   const handleWhatsAppInquiryFollowUp = (customer) => {
-    const waNum = getWhatsAppNumber(customer.phone);
+    const rawPhone = customer.customer_phone || customer.phone || '';
+    const displayName = customer.customer_name || customer.name || 'Customer';
+    const waNum = getWhatsAppNumber(rawPhone);
     if (!waNum) {
       Alert.alert('No Phone', 'No contact phone number recorded.');
       return;
     }
     const storeName = shopName || 'our shop';
     const msg = encodeURIComponent(
-      `Hello ${customer.name}, following up from ${storeName} regarding your inquiry about ${
+      `Hello ${displayName}, following up from ${storeName} regarding your inquiry about ${
         customer.device_model || 'mobile repair/accessories'
       }. Would you like to proceed or have any questions?`
     );
@@ -216,6 +218,14 @@ export default function HomeScreen() {
         },
       ]
     );
+  };
+
+  const openEnquiryDetails = (enquiry) => {
+    if (!enquiry) return;
+    navigation.navigate('CustomerDetailsScreen', {
+      enquiry,
+      enquiryId: enquiry.id,
+    });
   };
 
   const openCustomerDetails = (cust) => {
@@ -546,47 +556,52 @@ export default function HomeScreen() {
               ))}
 
               {/* 2. Pending Inquiry Follow-ups */}
-              {nextActions.pendingInquiries.map((inquiry) => (
-                <TouchableOpacity
-                  key={`inquiry-${inquiry.id}`}
-                  style={styles.actionCardInquiry}
-                  activeOpacity={0.8}
-                  onPress={() => openCustomerDetails(inquiry)}
-                >
-                  <View style={styles.actionCardHeader}>
-                    <View style={styles.actionIconWrapInquiry}>
-                      <Feather name="message-square" size={14} color={colors.lowStock} />
+              {nextActions.pendingInquiries.map((inquiry) => {
+                const inquiryName = inquiry.customer_name || inquiry.name || 'Walk-in Enquiry';
+                const inquiryPhone = inquiry.customer_phone || inquiry.phone || '';
+                const hasPhone = Boolean(inquiryPhone && inquiryPhone.replace(/[^0-9]/g, '').length >= 6);
+                return (
+                  <TouchableOpacity
+                    key={`inquiry-${inquiry.id}`}
+                    style={styles.actionCardInquiry}
+                    activeOpacity={0.8}
+                    onPress={() => openEnquiryDetails(inquiry)}
+                  >
+                    <View style={styles.actionCardHeader}>
+                      <View style={styles.actionIconWrapInquiry}>
+                        <Feather name="message-square" size={14} color={colors.lowStock} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.actionCardTitle}>Enquiry Follow-up: {inquiryName}</Text>
+                        <Text style={styles.actionCardSub}>
+                          {inquiry.device_model ? `${inquiry.device_model} • ` : ''}
+                          {inquiry.notes ? `"${inquiry.notes}"` : 'Pending quote / decision'}
+                        </Text>
+                      </View>
+                      <Feather name="chevron-right" size={16} color={colors.textMuted} />
                     </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.actionCardTitle}>Enquiry Follow-up: {inquiry.name}</Text>
-                      <Text style={styles.actionCardSub}>
-                        {inquiry.device_model ? `${inquiry.device_model} • ` : ''}
-                        {inquiry.notes ? `"${inquiry.notes}"` : 'Pending quote / decision'}
-                      </Text>
-                    </View>
-                    <Feather name="chevron-right" size={16} color={colors.textMuted} />
-                  </View>
-                  <View style={styles.actionCardBtnRow}>
-                    {Boolean(inquiry.phone && inquiry.phone.replace(/[^0-9]/g, '').length >= 6) && (
+                    <View style={styles.actionCardBtnRow}>
+                      {hasPhone && (
+                        <TouchableOpacity
+                          style={styles.actionBtnSecondary}
+                          onPress={() => handleWhatsAppInquiryFollowUp(inquiry)}
+                          activeOpacity={0.8}
+                        >
+                          <FontAwesome5 name="whatsapp" size={12} color={colors.inStock} style={{ marginRight: 5 }} />
+                          <Text style={styles.actionBtnSecondaryText}>1-Tap Follow-Up</Text>
+                        </TouchableOpacity>
+                      )}
                       <TouchableOpacity
-                        style={styles.actionBtnSecondary}
-                        onPress={() => handleWhatsAppInquiryFollowUp(inquiry)}
+                        style={styles.actionBtnPrimary}
+                        onPress={() => openEnquiryDetails(inquiry)}
                         activeOpacity={0.8}
                       >
-                        <FontAwesome5 name="whatsapp" size={12} color={colors.inStock} style={{ marginRight: 5 }} />
-                        <Text style={styles.actionBtnSecondaryText}>1-Tap Follow-Up</Text>
+                        <Text style={styles.actionBtnPrimaryText}>View Details →</Text>
                       </TouchableOpacity>
-                    )}
-                    <TouchableOpacity
-                      style={styles.actionBtnPrimary}
-                      onPress={() => openCustomerDetails(inquiry)}
-                      activeOpacity={0.8}
-                    >
-                      <Text style={styles.actionBtnPrimaryText}>View Details →</Text>
-                    </TouchableOpacity>
-                  </View>
-                </TouchableOpacity>
-              ))}
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
 
               {/* 3. Critical Low Stock Items */}
               {nextActions.criticalStock.map((stock) => (
