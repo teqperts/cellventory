@@ -1,4 +1,8 @@
-import { isUnconvertedEnquiry, partitionCustomerRecords } from '../utils/enquiries';
+import {
+  extractEnquiryPrefill,
+  isUnconvertedEnquiry,
+  partitionCustomerRecords,
+} from '../utils/enquiries';
 
 describe('enquiry lifecycle classification', () => {
   it('keeps open enquiry records and excludes closed or converted enquiries', () => {
@@ -28,5 +32,39 @@ describe('enquiry lifecycle classification', () => {
     expect(isUnconvertedEnquiry({ purpose: 'Repair', status: 'Enquiry' })).toBe(false);
     expect(isUnconvertedEnquiry({ purpose: 'Purchase', status: 'Inquiry' })).toBe(false);
     expect(isUnconvertedEnquiry({ purpose: 'Repair / Service', status: 'Enquiry' })).toBe(false);
+  });
+
+  it('extracts normalized conversion prefill values from an enquiry record', () => {
+    expect(
+      extractEnquiryPrefill({
+        id: 7,
+        customer_name: 'Riya',
+        customer_phone: '9876543210',
+        alt_phone: '9876500000',
+        imei: '862900030123457',
+        device_model: 'iPhone 14',
+        notes: 'Battery replacement quote',
+        estimated_cost: 2500,
+      })
+    ).toEqual({
+      name: 'Riya',
+      phone: '9876543210',
+      altPhone: '9876500000',
+      imei: '862900030123457',
+      deviceModel: 'iPhone 14',
+      issue: 'Battery replacement quote',
+      estimatedCost: '2500',
+      advancePaid: '',
+      deliveryDate: '',
+    });
+  });
+
+  it('ignores placeholder Device Inquiry model names when extracting prefill', () => {
+    const prefill = extractEnquiryPrefill({
+      device_model: 'Device Inquiry',
+      estimated_cost: 0,
+    });
+    expect(prefill.deviceModel).toBe('');
+    expect(prefill.estimatedCost).toBe('');
   });
 });

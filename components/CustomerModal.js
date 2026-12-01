@@ -24,6 +24,7 @@ import {
   addEnquiry,
   addRepair,
   convertEnquiryToRepair,
+  findOpenEnquiriesByIdentifier,
   findOrCreateCustomer,
   findOrCreateDevice,
   formatTokenNumber,
@@ -35,7 +36,7 @@ import {
   validateEntryIdentifier,
 } from '../database/Helper';
 import { cleanIMEI, formatIMEI, validateIMEI } from '../utils/imei';
-import { isUnconvertedEnquiry } from '../utils/enquiries';
+import { extractEnquiryPrefill } from '../utils/enquiries';
 
 export const ACTION_TYPES = [
   { id: 'Enquiry', label: 'Enquiry', icon: 'help-circle', color: colors.lowStock, bg: colors.lowStockBg, border: colors.lowStock },
@@ -164,43 +165,40 @@ export default function CustomerModal({
 
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [activeEnquiry, setActiveEnquiry] = useState(null);
+  const [matchingEnquiries, setMatchingEnquiries] = useState([]);
+  const [enquiryPromptVisible, setEnquiryPromptVisible] = useState(false);
+  const dismissedEnquiryIdsRef = useRef(new Set());
+
+  const effectiveInquiryId = activeEnquiry?.id || sourceInquiryId || null;
+  const effectiveInquiryRecord = activeEnquiry || (sourceInquiryId ? initialCustomer : null);
 
   useEffect(() => {
     if (visible) {
+      const initialPrefill = extractEnquiryPrefill(initialCustomer);
+      setActiveEnquiry(sourceInquiryId ? initialCustomer : null);
+      setMatchingEnquiries([]);
+      setEnquiryPromptVisible(false);
+      dismissedEnquiryIdsRef.current = new Set();
+
       setActionType(initialAction || 'Enquiry');
-      setCustomerName(initialCustomer?.customer_name || initialCustomer?.name || '');
-      setPhone(initialCustomer?.customer_phone || initialCustomer?.phone || '');
-      setAltPhone(initialCustomer?.alt_phone || '');
+      setCustomerName(initialPrefill.name);
+      setPhone(initialPrefill.phone);
+      setAltPhone(initialPrefill.altPhone);
       setEmail(initialCustomer?.email || '');
       setAddress(initialCustomer?.address || '');
       setCustomerNotes(initialCustomer?.notes || '');
-      const cleanedInitImei = cleanIMEI(initialCustomer?.imei || initialCustomer?.displayImei || initialImei || '');
+      const cleanedInitImei = cleanIMEI(initialPrefill.imei || initialImei || '');
       setImei(cleanedInitImei);
       setMatchedCustomer(initialCustomer);
       setEnquiryDevice('');
       setEnquiryNotes('');
       setEnquiryQuote('');
-      const rawDev = initialCustomer?.device_model ?? initialCustomer?.displayDevice ?? '';
-      const initDev = rawDev && rawDev !== 'Device Inquiry' && rawDev !== 'Device' ? rawDev : '';
-      const initIssue = initialCustomer?.notes ?? initialCustomer?.issue ?? initialCustomer?.displayIssue ?? '';
-      const initCost =
-        initialCustomer?.estimated_cost && Number(initialCustomer.estimated_cost) > 0
-          ? String(initialCustomer.estimated_cost)
-          : initialCustomer?.totalEstimated && Number(initialCustomer.totalEstimated) > 0
-          ? String(initialCustomer.totalEstimated)
-          : '';
-      const initAdv =
-        initialCustomer?.advance_paid && Number(initialCustomer.advance_paid) > 0
-          ? String(initialCustomer.advance_paid)
-          : initialCustomer?.totalAdvance && Number(initialCustomer.totalAdvance) > 0
-          ? String(initialCustomer.totalAdvance)
-          : '';
-      const initDue = initialCustomer?.delivery_date ?? initialCustomer?.displayDueDate ?? '';
-      setRepairDevice(sourceInquiryId ? initDev : '');
-      setRepairIssue(sourceInquiryId ? initIssue : '');
-      setRepairDeliveryDate(sourceInquiryId ? initDue : '');
-      setRepairCost(sourceInquiryId ? initCost : '');
-      setRepairAdvance(sourceInquiryId ? initAdv : '');
+      setRepairDevice(sourceInquiryId ? initialPrefill.deviceModel : '');
+      setRepairIssue(sourceInquiryId ? initialPrefill.issue : '');
+      setRepairDeliveryDate(sourceInquiryId ? initialPrefill.deliveryDate : '');
+      setRepairCost(sourceInquiryId ? initialPrefill.estimatedCost : '');
+      setRepairAdvance(sourceInquiryId ? initialPrefill.advancePaid : '');
       setPasscode('');
       setPasscodeDisabled(false);
       setSimReturned(true);
@@ -218,6 +216,69 @@ export default function CustomerModal({
       }
     }
   }, [visible, mode, initialAction, initialImei, initialCustomer, sourceInquiryId]);
+
+  const checkOpenEnquiries = async ({ nextPhone = '', nextImei = '' }) => {
+    if (isEditMode || effectiveInquiryId) return;
+    try {
+      const matches = await findOpenEnquiriesByIdentifier({
+        phone: nextPhone,
+        imei: nextImei,
+      });
+      const unseen = (matches || []).filter(
+        (enquiry) => enquiry?.id && !dismissedEnquiryIdsRef.current.has(enquiry.id)
+      );
+      if (unseen.length > 0) {
+        setMatchingEnquiries(unseen);
+        setEnquiryPromptVisible(true);
+      }
+    } catch (e) {
+      // Non-blocking lookup
+    }
+  };
+
+  const handleSelectEnquiryToConvert = (enquiry, targetAction) => {
+    if (!enquiry) return;
+    const prefill = extractEnquiryPrefill(enquiry);
+    setActiveEnquiry(enquiry);
+    setActionType(targetAction);
+    setMatchedCustomer((prev) =>
+      prev || {
+        id: enquiry.customer_id || null,
+        name: prefill.name || 'Walk-in Customer',
+        phone: prefill.phone,
+        alt_phone: prefill.altPhone,
+        device_model: prefill.deviceModel,
+      }
+    );
+
+    if (prefill.phone && !phone) setPhone(prefill.phone);
+    if (prefill.altPhone && !altPhone) setAltPhone(prefill.altPhone);
+    const cleanPrefillImei = cleanIMEI(prefill.imei);
+    if (cleanPrefillImei && !imei) setImei(cleanPrefillImei);
+
+    if (targetAction === 'Repair') {
+      if (prefill.deviceModel) setRepairDevice(prefill.deviceModel);
+      if (prefill.issue) setRepairIssue(prefill.issue);
+      if (prefill.estimatedCost) setRepairCost(prefill.estimatedCost);
+      if (prefill.advancePaid) setRepairAdvance(prefill.advancePaid);
+      if (prefill.deliveryDate) setRepairDeliveryDate(prefill.deliveryDate);
+    } else if (targetAction === 'Purchase') {
+      if (prefill.deviceModel && !itemQuery) setItemQuery(prefill.deviceModel);
+      if (prefill.estimatedCost && !salePrice) setSalePrice(prefill.estimatedCost);
+    }
+
+    setEnquiryPromptVisible(false);
+    setMatchingEnquiries([]);
+    setErrorMessage('');
+  };
+
+  const handleDismissEnquiryPrompt = () => {
+    matchingEnquiries.forEach((enquiry) => {
+      if (enquiry?.id) dismissedEnquiryIdsRef.current.add(enquiry.id);
+    });
+    setEnquiryPromptVisible(false);
+    setMatchingEnquiries([]);
+  };
 
   // Live phone lookup
   const handlePhoneChange = async (val) => {
@@ -242,6 +303,10 @@ export default function CustomerModal({
     } else {
       setMatchedCustomer(null);
     }
+
+    if (cleanDigits.length >= 10) {
+      await checkOpenEnquiries({ nextPhone: cleanDigits, nextImei: imei });
+    }
   };
 
   // Live IMEI lookup
@@ -260,6 +325,10 @@ export default function CustomerModal({
           if (!repairDevice && deviceOwner.device_model) setRepairDevice(deviceOwner.device_model);
         }
       } catch (e) {}
+    }
+
+    if (cleaned.length >= 14) {
+      await checkOpenEnquiries({ nextPhone: phone, nextImei: cleaned });
     }
   };
 
@@ -414,13 +483,13 @@ export default function CustomerModal({
         if (onSuccess) onSuccess(created);
       } else if (actionType === 'Repair') {
         const dev = repairDevice.trim() || enquiryDevice.trim() || matchedCustomer?.device_model || 'Device';
-        let repairCustomer = sourceInquiryId ? initialCustomer : matchedCustomer;
+        let repairCustomer = effectiveInquiryId ? effectiveInquiryRecord : matchedCustomer;
         if (!repairCustomer && cleanPhoneDigits) {
           const matches = await searchCustomersByPhonePrefix(cleanPhoneDigits, 3);
           repairCustomer =
             matches.find((customer) => customer.phone === cleanPhoneDigits) || matches[0] || null;
         }
-        const inquiryIdForRepair = sourceInquiryId || null;
+        const inquiryIdForRepair = effectiveInquiryId || null;
 
         let created;
         let repairIdForToken;
@@ -527,16 +596,16 @@ export default function CustomerModal({
         const itemName = selectedItem ? selectedItem.name : itemQuery.trim();
         const priceNum = parseFloat(salePrice) || 0;
         const qtyNum = parseInt(saleQty, 10) || 1;
-        let saleCustomer = sourceInquiryId ? initialCustomer : matchedCustomer;
+        let saleCustomer = effectiveInquiryId ? effectiveInquiryRecord : matchedCustomer;
         if (!saleCustomer && cleanPhoneDigits) {
           const matches = await searchCustomersByPhonePrefix(cleanPhoneDigits, 3);
           saleCustomer =
             matches.find((customer) => customer.phone === cleanPhoneDigits) || matches[0] || null;
         }
-        const inquiryIdForSale = sourceInquiryId || null;
+        const inquiryIdForSale = effectiveInquiryId || null;
 
         const ensuredCustomer =
-          saleCustomer && saleCustomer.id && !sourceInquiryId
+          saleCustomer && saleCustomer.id && !effectiveInquiryId
             ? saleCustomer
             : await findOrCreateCustomer({
                 name: saleCustomer?.customer_name || saleCustomer?.name || finalName,
@@ -594,16 +663,18 @@ export default function CustomerModal({
               <Text style={styles.modalTitle}>
                 {isEditMode
                   ? 'Edit Customer'
-                  : sourceInquiryId
+                  : effectiveInquiryId
                   ? actionType === 'Repair'
                     ? 'Convert Enquiry to Repair'
-                    : 'Convert Enquiry to Purchase'
+                    : actionType === 'Purchase'
+                    ? 'Convert Enquiry to Purchase'
+                    : 'Convert Existing Enquiry'
                   : '⚡ Quick Entry'}
               </Text>
               <Text style={styles.modalSub}>
                 {isEditMode
                   ? 'Update customer profile details'
-                  : sourceInquiryId
+                  : effectiveInquiryId
                   ? 'Complete this conversion'
                   : 'Fast intake under 10 seconds'}
               </Text>
@@ -725,6 +796,28 @@ export default function CustomerModal({
                     Known: <Text style={{ fontWeight: '800' }}>{matchedCustomer.name}</Text>
                     {matchedCustomer.device_model ? ` • ${matchedCustomer.device_model}` : ''}
                   </Text>
+                </View>
+              )}
+
+              {activeEnquiry && !sourceInquiryId && (
+                <View style={styles.convertingBanner}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.convertingBannerTitle}>
+                      Converting Open Enquiry #{activeEnquiry.id}
+                    </Text>
+                    {activeEnquiry.notes ? (
+                      <Text style={styles.convertingBannerSub} numberOfLines={1}>
+                        {activeEnquiry.notes}
+                      </Text>
+                    ) : null}
+                  </View>
+                  <TouchableOpacity
+                    onPress={() => setActiveEnquiry(null)}
+                    style={styles.convertingCancelBtn}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={styles.convertingCancelText}>Unlink</Text>
+                  </TouchableOpacity>
                 </View>
               )}
 
@@ -1140,6 +1233,93 @@ export default function CustomerModal({
           onClose={() => setScannerVisible(false)}
           onScan={handleBarcodeScanned}
         />
+
+        {/* Open Enquiry Conversion Popup */}
+        <Modal
+          visible={enquiryPromptVisible}
+          animationType="fade"
+          transparent
+          onRequestClose={handleDismissEnquiryPrompt}
+        >
+          <View style={styles.promptOverlay}>
+            <View style={styles.promptCard}>
+              <View style={styles.promptHeader}>
+                <View style={styles.promptIconBadge}>
+                  <Feather name="help-circle" size={18} color={colors.lowStock} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.promptTitle}>Open Enquiry Found</Text>
+                  <Text style={styles.promptSubtitle}>
+                    {matchingEnquiries.length === 1
+                      ? 'An open enquiry exists for this phone or IMEI. Would you like to convert it?'
+                      : `${matchingEnquiries.length} open enquiries match this phone or IMEI. Select one to convert:`}
+                  </Text>
+                </View>
+              </View>
+
+              <ScrollView style={styles.promptList} showsVerticalScrollIndicator={false}>
+                {matchingEnquiries.map((enquiry) => (
+                  <View key={`match-enquiry-${enquiry.id}`} style={styles.promptEnquiryCard}>
+                    <View style={styles.promptEnquiryTop}>
+                      <Text style={styles.promptEnquiryName} numberOfLines={1}>
+                        {enquiry.customer_name || 'Walk-in Customer'}
+                      </Text>
+                      {Number(enquiry.estimated_cost) > 0 ? (
+                        <Text style={styles.promptEnquiryQuote}>₹{enquiry.estimated_cost}</Text>
+                      ) : null}
+                    </View>
+                    {enquiry.customer_phone || enquiry.imei ? (
+                      <Text style={styles.promptEnquiryMeta} numberOfLines={1}>
+                        {[
+                          enquiry.customer_phone ? `📞 ${enquiry.customer_phone}` : null,
+                          enquiry.imei ? `IMEI: ${formatIMEI(enquiry.imei)}` : null,
+                        ]
+                          .filter(Boolean)
+                          .join('  •  ')}
+                      </Text>
+                    ) : null}
+                    {enquiry.device_model ? (
+                      <Text style={styles.promptEnquiryDevice} numberOfLines={1}>
+                        📱 {enquiry.device_model}
+                      </Text>
+                    ) : null}
+                    {enquiry.notes ? (
+                      <Text style={styles.promptEnquiryNotes} numberOfLines={2}>
+                        {enquiry.notes}
+                      </Text>
+                    ) : null}
+                    <View style={styles.promptActionRow}>
+                      <TouchableOpacity
+                        style={[styles.promptActionBtn, styles.promptRepairBtn]}
+                        onPress={() => handleSelectEnquiryToConvert(enquiry, 'Repair')}
+                        activeOpacity={0.8}
+                      >
+                        <Feather name="tool" size={13} color={colors.textInverse} />
+                        <Text style={styles.promptActionBtnText}>Convert to Repair</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[styles.promptActionBtn, styles.promptPurchaseBtn]}
+                        onPress={() => handleSelectEnquiryToConvert(enquiry, 'Purchase')}
+                        activeOpacity={0.8}
+                      >
+                        <Feather name="shopping-bag" size={13} color={colors.textInverse} />
+                        <Text style={styles.promptActionBtnText}>Convert to Purchase</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ))}
+              </ScrollView>
+
+              <TouchableOpacity
+                style={styles.promptDismissBtn}
+                onPress={handleDismissEnquiryPrompt}
+                activeOpacity={0.75}
+              >
+                <Text style={styles.promptDismissText}>Ignore & Continue New Entry</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </Modal>
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -1459,5 +1639,167 @@ const styles = StyleSheet.create({
     color: colors.textInverse,
     fontSize: 15,
     fontWeight: '800',
+  },
+  convertingBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.lowStockBg,
+    borderWidth: 1,
+    borderColor: colors.lowStock,
+    borderRadius: borderRadius.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 10,
+    gap: 8,
+  },
+  convertingBannerTitle: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: colors.lowStock,
+  },
+  convertingBannerSub: {
+    fontSize: 11,
+    color: colors.textSecondary,
+    marginTop: 1,
+  },
+  convertingCancelBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: borderRadius.sm,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  convertingCancelText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.textSecondary,
+  },
+  promptOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  promptCard: {
+    width: '100%',
+    maxWidth: 420,
+    maxHeight: '80%',
+    backgroundColor: colors.surface,
+    borderRadius: borderRadius.lg,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
+    ...shadows.header,
+  },
+  promptHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    marginBottom: 12,
+  },
+  promptIconBadge: {
+    width: 34,
+    height: 34,
+    borderRadius: borderRadius.full,
+    backgroundColor: colors.lowStockBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  promptTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: colors.textPrimary,
+  },
+  promptSubtitle: {
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginTop: 2,
+    lineHeight: 17,
+  },
+  promptList: {
+    maxHeight: 320,
+  },
+  promptEnquiryCard: {
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: borderRadius.md,
+    padding: 12,
+    marginBottom: 10,
+  },
+  promptEnquiryTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  promptEnquiryName: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '800',
+    color: colors.textPrimary,
+  },
+  promptEnquiryQuote: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: colors.lowStock,
+  },
+  promptEnquiryMeta: {
+    fontSize: 11,
+    color: colors.textSecondary,
+    marginTop: 4,
+  },
+  promptEnquiryDevice: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.textPrimary,
+    marginTop: 4,
+  },
+  promptEnquiryNotes: {
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginTop: 4,
+  },
+  promptActionRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 10,
+  },
+  promptActionBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 9,
+    paddingHorizontal: 8,
+    borderRadius: borderRadius.sm,
+  },
+  promptRepairBtn: {
+    backgroundColor: colors.primary,
+  },
+  promptPurchaseBtn: {
+    backgroundColor: colors.inStock,
+  },
+  promptActionBtnText: {
+    color: colors.textInverse,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  promptDismissBtn: {
+    marginTop: 4,
+    paddingVertical: 10,
+    alignItems: 'center',
+    borderRadius: borderRadius.sm,
+    backgroundColor: colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  promptDismissText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.textSecondary,
   },
 });

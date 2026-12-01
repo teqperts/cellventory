@@ -1293,6 +1293,35 @@ export async function getOpenEnquiries() {
   );
 }
 
+export async function findOpenEnquiriesByIdentifier({ phone = '', imei = '' } = {}) {
+  const cleanPhone = String(phone || '').replace(/[^0-9]/g, '').trim();
+  const cleanImei = String(imei || '').replace(/[^0-9]/g, '').trim();
+
+  const clauses = [];
+  const params = [];
+
+  if (cleanPhone.length >= 10) {
+    clauses.push('(customer_phone = ? OR alt_phone = ?)');
+    params.push(cleanPhone, cleanPhone);
+  }
+  if (cleanImei.length >= 14) {
+    clauses.push('imei = ?');
+    params.push(cleanImei);
+  }
+
+  if (clauses.length === 0) return [];
+
+  const db = await getDatabase();
+  return await db.getAllAsync(
+    `SELECT * FROM enquiries
+     WHERE status NOT IN ('Converted', 'converted', 'Closed', 'closed')
+       AND (closed_at IS NULL OR closed_at = '')
+       AND (${clauses.join(' OR ')})
+     ORDER BY id DESC`,
+    params
+  );
+}
+
 export async function getEnquiryById(id) {
   if (!id) return null;
   const db = await getDatabase();

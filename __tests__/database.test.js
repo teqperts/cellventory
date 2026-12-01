@@ -331,4 +331,42 @@ describe('Database Helper Actions', () => {
       });
     });
   });
+
+  describe('findOpenEnquiriesByIdentifier()', () => {
+    it('returns empty array without querying when phone < 10 digits and imei < 14 digits', async () => {
+      const results = await dbHelper.findOpenEnquiriesByIdentifier({
+        phone: '98765',
+        imei: '862900',
+      });
+      expect(results).toEqual([]);
+      expect(mockGetAllAsync).not.toHaveBeenCalled();
+    });
+
+    it('queries open enquiries by 10-digit phone number', async () => {
+      const mockMatches = [{ id: 10, customer_phone: '9876543210', status: 'Open' }];
+      mockGetAllAsync.mockResolvedValueOnce(mockMatches);
+
+      const results = await dbHelper.findOpenEnquiriesByIdentifier({ phone: '9876543210' });
+      expect(mockGetAllAsync).toHaveBeenCalledWith(
+        expect.stringContaining("status NOT IN ('Converted', 'converted', 'Closed', 'closed')"),
+        ['9876543210', '9876543210']
+      );
+      expect(results).toEqual(mockMatches);
+    });
+
+    it('queries open enquiries by 15-digit IMEI and both phone + IMEI', async () => {
+      const mockMatches = [{ id: 11, imei: '862900030123457', status: 'Open' }];
+      mockGetAllAsync.mockResolvedValueOnce(mockMatches);
+
+      const results = await dbHelper.findOpenEnquiriesByIdentifier({
+        phone: '9876543210',
+        imei: '862900-03-012345-7',
+      });
+      expect(mockGetAllAsync).toHaveBeenCalledWith(
+        expect.stringContaining('imei = ?'),
+        ['9876543210', '9876543210', '862900030123457']
+      );
+      expect(results).toEqual(mockMatches);
+    });
+  });
 });
