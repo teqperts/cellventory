@@ -9,6 +9,9 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
   setItem: jest.fn(),
 }));
 
+import fs from 'fs';
+import path from 'path';
+
 import { normalizeAuthIdentifier } from '../context/ShopContext';
 
 describe('Authentication Action Logic', () => {
@@ -100,5 +103,21 @@ describe('Authentication Action Logic', () => {
     await expect(loginAction('test@example.com', 'pass')).rejects.toThrow(
       'Login failed. Please try again.'
     );
+  });
+});
+
+describe('Google Sign-In Release Resource Configuration', () => {
+  it('registers withKeepGoogleServicesResources plugin and defines a Web OAuth client in google-services.json', () => {
+    const rootDir = path.resolve(__dirname, '..');
+    const appJson = JSON.parse(fs.readFileSync(path.join(rootDir, 'app.json'), 'utf8'));
+    const googleServices = JSON.parse(
+      fs.readFileSync(path.join(rootDir, 'google-services.json'), 'utf8')
+    );
+
+    expect(appJson.expo.plugins).toContain('./plugins/withKeepGoogleServicesResources');
+    const webClient = googleServices.client[0].oauth_client.find(
+      (entry) => entry.client_type === 3
+    );
+    expect(webClient?.client_id).toBeTruthy();
   });
 });

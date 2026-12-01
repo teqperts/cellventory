@@ -75,7 +75,8 @@
           }
         }
       ],
-      "react-native-nitro-google-signin"
+      "react-native-nitro-google-signin",
+      "./plugins/withKeepGoogleServicesResources"
     ],
     "updates": {
       "url": "https://u.expo.dev/95fbfe1f-89c3-4dc2-8028-7e472bf12092",
