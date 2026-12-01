@@ -153,10 +153,21 @@ npm test
 
 [`eas.json`](../eas.json) defines two Android release profiles:
 
-- `preview` — internal distribution, `preview` update channel (labeled `Beta`), APK.
+- `preview` — internal distribution, `preview` update channel (labeled `Beta`), APK, with remote `versionCode` auto-increment.
 - `production` — `production` update channel and automatic version increment.
 
-An OTA update can publish JavaScript and compatible assets to a channel, for example:
+Local convenience scripts are defined in [`package.json`](../package.json):
+
+```bash
+npm run preview:build
+npm run preview:update -- --message "Describe the update"
+```
+
+Automated releases are configured in [`.github/workflows/preview-release.yml`](../.github/workflows/preview-release.yml) (requires the `EXPO_TOKEN` repository secret in GitHub Actions):
+- Pushing to the `preview` branch runs tests and publishes an OTA update to the `preview` branch/channel.
+- Running **Preview Release** manually via **GitHub Actions → Run workflow** lets you choose `ota`, `build` (EAS internal-distribution APK), or `both`.
+
+An OTA update can also be published directly to a channel, for example:
 
 ```bash
 npx eas update --channel preview --message "Describe the update" --platform android
