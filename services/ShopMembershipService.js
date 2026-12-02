@@ -367,3 +367,165 @@ export async function revokeShopInvite({ shopId, email }) {
   const inviteRef = doc(firestore, SHOP_INVITES_COLLECTION, normalizedEmail);
   await deleteDoc(inviteRef);
 }
+
+/**
+ * Checks if a verified Google user has a pending invite to a different shop.
+ */
+export async function checkPendingShopInvite(user, currentShopId = null) {
+  if (!user?.uid || !isGoogleAuthUser(user) || !user.emailVerified) {
+    return null;
+  }
+
+  const normalizedEmail = normalizeInviteEmail(user.email);
+  if (!normalizedEmail) {
+    return null;
+  }
+
+  try {
+    const inviteRef = doc(firestore, SHOP_INVITES_COLLECTION, normalizedEmail);
+    const inviteSnap = await getDoc(inviteRef);
+    if (!inviteSnap.exists()) {
+      return null;
+    }
+
+    const invite = inviteSnap.data();
+    if (invite?.status !== 'pending' || !invite?.shopId) {
+      return null;
+    }
+    if (currentShopId && invite.shopId === currentShopId) {
+      return null;
+    }
+
+    return {
+      id: normalizedEmail,
+      shopId: invite.shopId,
+      shopName: invite.shopName || 'Cellventory Store',
+      email: normalizedEmail,
+      addedBy: invite.addedBy || null,
+    };
+  } catch (error) {
+    if (isTransientFirestoreError(error)) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+/**
+ * Marks a pending shop invitation as declined in Firestore.
+ */
+export async function declineShopInvite(user) {
+  if (!user?.uid || !isGoogleAuthUser(user) || !user.emailVerified) {
+    return;
+  }
+
+  const normalizedEmail = normalizeInviteEmail(user.email);
+  if (!normalizedEmail) {
+    return;
+  }
+
+  const inviteRef = doc(firestore, SHOP_INVITES_COLLECTION, normalizedEmail);
+  await runTransaction(firestore, async (transaction) => {
+    const inviteSnap = await transaction.get(inviteRef);
+    if (!inviteSnap.exists()) {
+      return;
+    }
+    const invite = inviteSnap.data();
+    if (invite?.status !== 'pending') {
+      return;
+    }
+    transaction.update(inviteRef, {
+      status: 'declined',
+      declinedBy: user.uid,
+      declinedAt: serverTimestamp(),
+    });
+  });
+}
+
+/**
+ * Atomically accepts a pending shop invite and switches an existing user's membership
+ * to the invited shop as staff.
+ */
+export async function switchShopViaInvite(user, targetShopId = null) {
+  if (!user?.uid || !isGoogleAuthUser(user) || !user.emailVerified) {
+    throw createMembershipError(
+      'membership/google-account-required',
+      'Sign in with a verified Google account to accept this invitation.'
+    );
+  }
+
+  const normalizedEmail = normalizeInviteEmail(user.email);
+  if (!normalizedEmail) {
+    throw createMembershipError('membership/invalid-email', 'A verified email is required.');
+  }
+
+  const inviteRef = doc(firestore, SHOP_INVITES_COLLECTION, normalizedEmail);
+  const membershipRef = doc(firestore, USER_MEMBERSHIPS_COLLECTION, user.uid);
+
+  return runTransaction(firestore, async (transaction) => {
+    const inviteSnap = await transaction.get(inviteRef);
+    if (!inviteSnap.exists()) {
+      throw createMembershipError(
+        'membership/invite-not-found',
+        'This shop invitation is no longer available.'
+      );
+    }
+
+    const invite = inviteSnap.data();
+    if (invite?.status !== 'pending' || !invite?.shopId) {
+      throw createMembershipError(
+        'membership/invite-not-pending',
+        'This shop invitation has already been used or cancelled.'
+      );
+    }
+
+    if (targetShopId && invite.shopId !== targetShopId) {
+      throw createMembershipError(
+        'membership/invite-mismatch',
+        'This invitation has changed. Please refresh and try again.'
+      );
+    }
+
+    const shopId = invite.shopId;
+    const shopName = invite.shopName || 'Cellventory Store';
+    const memberRef = doc(firestore, SHOPS_COLLECTION, shopId, 'members', user.uid);
+
+    transaction.update(inviteRef, {
+      status: 'accepted',
+      acceptedBy: user.uid,
+      acceptedAt: serverTimestamp(),
+    });
+
+    transaction.set(
+      memberRef,
+      {
+        uid: user.uid,
+        email: normalizedEmail,
+        displayName: user.displayName?.trim() || normalizedEmail,
+        role: 'staff',
+        status: 'active',
+        joinedAt: serverTimestamp(),
+        addedBy: invite.addedBy || null,
+      },
+      { merge: true }
+    );
+
+    const membershipPayload = {
+      shopId,
+      shopName,
+      role: 'staff',
+      status: 'active',
+      email: normalizedEmail,
+      joinedAt: serverTimestamp(),
+    };
+    transaction.set(membershipRef, membershipPayload);
+
+    return {
+      status: 'approved',
+      shopId,
+      shopName,
+      role: 'staff',
+      membership: membershipPayload,
+    };
+  });
+}

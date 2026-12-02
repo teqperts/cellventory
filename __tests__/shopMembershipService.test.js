@@ -5,10 +5,13 @@ import {
 } from 'firebase/firestore';
 
 import {
+  checkPendingShopInvite,
+  declineShopInvite,
   grantShopAccessByEmail,
   normalizeInviteEmail,
   resolveUserShopAccess,
   revokeShopMember,
+  switchShopViaInvite,
 } from '../services/ShopMembershipService';
 import { getRegistrationRequestStatus } from '../services/RegistrationService';
 
@@ -197,5 +200,127 @@ describe('ShopMembershipService', () => {
     await expect(
       revokeShopMember({ shopId: 'owner-uid', targetUid: 'owner-uid', ownerUid: 'owner-uid' })
     ).rejects.toThrow('The shop owner cannot be removed.');
+  });
+
+  it('detects a pending invite to a different shop for an active user', async () => {
+    const user = {
+      uid: 'owner-a',
+      email: 'OwnerA@gmail.com',
+      emailVerified: true,
+      providerData: [{ providerId: 'google.com' }],
+    };
+
+    getDoc.mockResolvedValueOnce({
+      exists: () => true,
+      data: () => ({
+        shopId: 'shop-b',
+        shopName: 'Shop B',
+        status: 'pending',
+        addedBy: 'owner-b',
+      }),
+    });
+
+    const invite = await checkPendingShopInvite(user, 'owner-a');
+    expect(invite).toEqual({
+      id: 'ownera@gmail.com',
+      shopId: 'shop-b',
+      shopName: 'Shop B',
+      email: 'ownera@gmail.com',
+      addedBy: 'owner-b',
+    });
+  });
+
+  it('ignores pending invite if it is for the current shop', async () => {
+    const user = {
+      uid: 'owner-a',
+      email: 'ownera@gmail.com',
+      emailVerified: true,
+      providerData: [{ providerId: 'google.com' }],
+    };
+
+    getDoc.mockResolvedValueOnce({
+      exists: () => true,
+      data: () => ({
+        shopId: 'owner-a',
+        shopName: 'Shop A',
+        status: 'pending',
+      }),
+    });
+
+    const invite = await checkPendingShopInvite(user, 'owner-a');
+    expect(invite).toBeNull();
+  });
+
+  it('marks a pending invite as declined in Firestore', async () => {
+    const user = {
+      uid: 'owner-a',
+      email: 'ownera@gmail.com',
+      emailVerified: true,
+      providerData: [{ providerId: 'google.com' }],
+    };
+
+    const mockTx = {
+      get: jest.fn().mockResolvedValueOnce({
+        exists: () => true,
+        data: () => ({ shopId: 'shop-b', status: 'pending' }),
+      }),
+      update: jest.fn(),
+    };
+    runTransaction.mockImplementationOnce(async (_db, fn) => fn(mockTx));
+
+    await declineShopInvite(user);
+    expect(mockTx.update).toHaveBeenCalledWith(
+      { path: 'shopInvites/ownera@gmail.com' },
+      expect.objectContaining({
+        status: 'declined',
+        declinedBy: 'owner-a',
+      })
+    );
+  });
+
+  it('switches an existing user membership via pending invite in a transaction', async () => {
+    const user = {
+      uid: 'owner-a',
+      email: 'ownera@gmail.com',
+      emailVerified: true,
+      displayName: 'Owner A',
+      providerData: [{ providerId: 'google.com' }],
+    };
+
+    const mockTx = {
+      get: jest.fn().mockResolvedValueOnce({
+        exists: () => true,
+        data: () => ({
+          shopId: 'shop-b',
+          shopName: 'Shop B',
+          status: 'pending',
+          addedBy: 'owner-b',
+        }),
+      }),
+      update: jest.fn(),
+      set: jest.fn(),
+    };
+    runTransaction.mockImplementationOnce(async (_db, fn) => fn(mockTx));
+
+    const result = await switchShopViaInvite(user, 'shop-b');
+    expect(result).toMatchObject({
+      status: 'approved',
+      shopId: 'shop-b',
+      shopName: 'Shop B',
+      role: 'staff',
+    });
+    expect(mockTx.update).toHaveBeenCalledWith(
+      { path: 'shopInvites/ownera@gmail.com' },
+      expect.objectContaining({ status: 'accepted', acceptedBy: 'owner-a' })
+    );
+    expect(mockTx.set).toHaveBeenCalledWith(
+      { path: 'shops/shop-b/members/owner-a' },
+      expect.objectContaining({ role: 'staff', status: 'active' }),
+      { merge: true }
+    );
+    expect(mockTx.set).toHaveBeenCalledWith(
+      { path: 'userMemberships/owner-a' },
+      expect.objectContaining({ shopId: 'shop-b', role: 'staff', status: 'active' })
+    );
   });
 });

@@ -106,10 +106,28 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/shopInvites/$(request.auth.token.email.lower())).data.shopId == request.resource.data.shopId
           )
         );
-      allow update: if isGoogleUser()
-        && resource != null
-        && isShopOwner(resource.data.shopId)
-        && request.resource.data.shopId == resource.data.shopId;
+      allow update: if (
+          isGoogleUser()
+          && resource != null
+          && isShopOwner(resource.data.shopId)
+          && request.resource.data.shopId == resource.data.shopId
+        ) || (
+          isVerifiedGoogleUser()
+          && request.auth.uid == uid
+          && request.resource.data.keys().hasAll([
+            'shopId',
+            'shopName',
+            'role',
+            'status',
+            'email',
+            'joinedAt'
+          ])
+          && request.resource.data.role == 'staff'
+          && request.resource.data.status == 'active'
+          && exists(/databases/$(database)/documents/shopInvites/$(request.auth.token.email.lower()))
+          && get(/databases/$(database)/documents/shopInvites/$(request.auth.token.email.lower())).data.status == 'pending'
+          && get(/databases/$(database)/documents/shopInvites/$(request.auth.token.email.lower())).data.shopId == request.resource.data.shopId
+        );
       allow delete: if false;
     }
 
@@ -135,7 +153,7 @@ service cloud.firestore {
           || (
             request.auth.token.email.lower() == email
             && resource.data.status == 'pending'
-            && request.resource.data.status == 'accepted'
+            && request.resource.data.status in ['accepted', 'declined']
             && request.resource.data.shopId == resource.data.shopId
           )
         );
@@ -173,7 +191,15 @@ service cloud.firestore {
               && get(/databases/$(database)/documents/shopInvites/$(request.auth.token.email.lower())).data.shopId == shopId
             )
           );
-        allow update: if isGoogleUser() && isShopOwner(shopId);
+        allow update: if (isGoogleUser() && isShopOwner(shopId))
+          || (
+            isVerifiedGoogleUser()
+            && request.auth.uid == memberUid
+            && request.resource.data.role == 'staff'
+            && exists(/databases/$(database)/documents/shopInvites/$(request.auth.token.email.lower()))
+            && get(/databases/$(database)/documents/shopInvites/$(request.auth.token.email.lower())).data.status == 'pending'
+            && get(/databases/$(database)/documents/shopInvites/$(request.auth.token.email.lower())).data.shopId == shopId
+          );
         allow delete: if false;
       }
 

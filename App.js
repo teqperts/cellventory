@@ -7,6 +7,7 @@ import { ActivityIndicator, Alert, AppState, Image, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { auth } from './config/firebase';
+import ShopInviteModal from './components/ShopInviteModal';
 import { colors } from './constants/theme';
 import { AppUpdateProvider } from './context/AppUpdateContext';
 import { ShopProvider } from './context/ShopContext';
@@ -28,7 +29,12 @@ import {
   DEFAULT_AUTO_BACKUP_CHECK_INTERVAL_MS,
 } from './services/BackupService';
 import { isGoogleAuthUser } from './services/RegistrationService';
-import { resolveUserShopAccess } from './services/ShopMembershipService';
+import {
+  checkPendingShopInvite,
+  declineShopInvite,
+  resolveUserShopAccess,
+} from './services/ShopMembershipService';
+import { acceptShopInviteWithBackup } from './services/ShopSwitchService';
 import { startShopSync, stopShopSync, syncNow } from './services/SyncService';
 
 const Stack = createNativeStackNavigator();
@@ -78,6 +84,10 @@ export default function App() {
   const [loaded, setLoaded] = useState(false);
   const [syncState, setSyncState] = useState({ status: 'idle', lastSyncedAt: null });
   const [remoteDataVersion, setRemoteDataVersion] = useState(0);
+  const [pendingInvite, setPendingInvite] = useState(null);
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const [inviteProgress, setInviteProgress] = useState('');
+  const [inviteError, setInviteError] = useState('');
   const activeUidRef = useRef(null);
   const authStateVersionRef = useRef(0);
 
@@ -121,6 +131,7 @@ export default function App() {
       if (access.status !== 'approved') {
         stopShopSync();
         setCurrentActor('local');
+        setPendingInvite(null);
         setUser(null);
         setGate({ ...access, user: firebaseUser });
         setLoaded(true);
@@ -174,6 +185,15 @@ export default function App() {
         checkAndRunHourlyAutoBackup(access.shopId).catch((error) =>
           console.warn('Auto backup check error:', error?.message || error)
         );
+        checkPendingShopInvite(firebaseUser, access.shopId)
+          .then((invite) => {
+            if (currentVersion === authStateVersionRef.current) {
+              setPendingInvite(invite);
+            }
+          })
+          .catch((error) => console.warn('Pending invite check error:', error?.message || error));
+      } else {
+        setPendingInvite(null);
       }
       return sessionAllowed;
     } catch (error) {
@@ -200,6 +220,45 @@ export default function App() {
     }
   }, []);
 
+  const handleAcceptInvite = useCallback(async () => {
+    if (!pendingInvite || !auth.currentUser || inviteBusy) return;
+    setInviteBusy(true);
+    setInviteError('');
+    setInviteProgress('');
+    try {
+      await acceptShopInviteWithBackup({
+        user: auth.currentUser,
+        currentShopId: gate.shopId,
+        invite: pendingInvite,
+        onProgress: setInviteProgress,
+      });
+      setPendingInvite(null);
+      setRemoteDataVersion((prev) => prev + 1);
+      await refreshAuthGate(auth.currentUser);
+    } catch (error) {
+      setInviteError(
+        error?.message || 'Backup failed. Your current shop data was not changed.'
+      );
+    } finally {
+      setInviteBusy(false);
+      setInviteProgress('');
+    }
+  }, [pendingInvite, inviteBusy, gate.shopId, refreshAuthGate]);
+
+  const handleDeclineInvite = useCallback(async () => {
+    if (!pendingInvite || !auth.currentUser || inviteBusy) return;
+    setInviteBusy(true);
+    setInviteError('');
+    try {
+      await declineShopInvite(auth.currentUser);
+      setPendingInvite(null);
+    } catch (error) {
+      setInviteError(error?.message || 'Unable to decline invitation right now.');
+    } finally {
+      setInviteBusy(false);
+    }
+  }, [pendingInvite, inviteBusy]);
+
   useEffect(() => {
     getDatabase().catch((error) => console.error('DB Init Error:', error));
 
@@ -213,6 +272,8 @@ export default function App() {
       stopShopSync();
       setCurrentActor('local');
       setSyncState({ status: 'idle', lastSyncedAt: null });
+      setPendingInvite(null);
+      setInviteError('');
       setUser(null);
       setGate({ status: 'signed-out' });
       setLoaded(true);
@@ -327,7 +388,19 @@ export default function App() {
         onSyncNow={syncNow}
         externalDataVersion={remoteDataVersion}
       >
-        <AppUpdateProvider>{content}</AppUpdateProvider>
+        <AppUpdateProvider>
+          {content}
+          <ShopInviteModal
+            visible={Boolean(user && pendingInvite)}
+            invite={pendingInvite}
+            currentShopName={gate.shopName}
+            busy={inviteBusy}
+            progressText={inviteProgress}
+            error={inviteError}
+            onAccept={handleAcceptInvite}
+            onDecline={handleDeclineInvite}
+          />
+        </AppUpdateProvider>
       </ShopProvider>
     </SafeAreaProvider>
   );
