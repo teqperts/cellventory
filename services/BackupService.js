@@ -1,13 +1,13 @@
 // services/BackupService.js
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getIdToken } from 'firebase/auth';
-import { getDownloadURL, ref } from 'firebase/storage';
+import { doc, getDoc, setDoc, writeBatch } from 'firebase/firestore';
 
-import { auth, storage } from '../config/firebase';
+import { auth, firestore } from '../config/firebase';
 import { getDatabase } from '../database/Helper';
 
 const BACKUP_META_PREFIX = '@cellventory_backup_meta_';
-const DEFAULT_STORAGE_BUCKET = 'cellventory.firebasestorage.app';
+export const BACKUP_CHUNK_CHAR_LIMIT = 200000;
+const FIRESTORE_BATCH_WRITE_LIMIT = 400;
 
 export const DEFAULT_AUTO_BACKUP_CHECK_INTERVAL_MS = 3600000; // 1 hour
 
@@ -39,33 +39,29 @@ export function shouldRunHourlyBackup(meta, now = new Date()) {
 }
 
 /**
- * Uploads a UTF-8 JSON string to Firebase Storage via REST API to avoid
- * React Native's BlobManager ArrayBuffer/Uint8Array crash in uploadString/uploadBytes.
+ * Splits a string into fixed-size chunks so each Firestore document stays well below 1 MiB.
  */
-async function uploadJsonToFirebaseStorage(objectPath, jsonString, currentUser) {
-  const token = await getIdToken(currentUser);
-  const bucket = storage?.app?.options?.storageBucket || DEFAULT_STORAGE_BUCKET;
-  const uploadUrl = `https://firebasestorage.googleapis.com/v0/b/${bucket}/o?uploadType=media&name=${encodeURIComponent(
-    objectPath
-  )}`;
-
-  const response = await fetch(uploadUrl, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Firebase ${token}`,
-    },
-    body: jsonString,
-  });
-
-  if (!response.ok) {
-    const errText = await response.text().catch(() => '');
-    const error = new Error(`Cloud backup upload failed (${response.status}): ${errText}`);
-    error.status = response.status;
-    throw error;
+function splitIntoChunks(text, chunkSize = BACKUP_CHUNK_CHAR_LIMIT) {
+  if (!text) return [''];
+  const chunks = [];
+  for (let i = 0; i < text.length; i += chunkSize) {
+    chunks.push(text.slice(i, i + chunkSize));
   }
+  return chunks;
+}
 
-  return response.json().catch(() => ({}));
+function isPermissionDeniedError(err) {
+  const code = err?.code || '';
+  return code === 'permission-denied' || code === 'firestore/permission-denied';
+}
+
+function mapCloudBackupError(err) {
+  if (isPermissionDeniedError(err)) {
+    return new Error(
+      'Permission denied when accessing cloud backup. Please sign in again or check Firestore permissions.'
+    );
+  }
+  return err;
 }
 
 /**
@@ -114,7 +110,7 @@ export async function createDatabaseSnapshot() {
 }
 
 /**
- * Uploads snapshot JSON to Firebase Storage under the authenticated store user's folder.
+ * Uploads snapshot JSON to Cloud Firestore under the authenticated store's backups collection.
  */
 export async function uploadBackupToCloud(snapshot, shopId = null) {
   const currentUser = auth.currentUser;
@@ -125,9 +121,45 @@ export async function uploadBackupToCloud(snapshot, shopId = null) {
   const targetId = shopId || currentUser.uid;
   const jsonString = JSON.stringify(snapshot, null, 2);
   const todayKey = getLocalDateKey(snapshot?.timestamp ? new Date(snapshot.timestamp) : new Date());
+  const chunks = splitIntoChunks(jsonString, BACKUP_CHUNK_CHAR_LIMIT);
+  const latestRef = doc(firestore, 'shops', targetId, 'backups', 'latest');
 
-  // Upload latest backup (overwrites previous — no history kept)
-  await uploadJsonToFirebaseStorage(`backups/${targetId}/latest_backup.json`, jsonString, currentUser);
+  const manifest = {
+    version: snapshot?.version || '2.0.0',
+    timestamp: snapshot.timestamp,
+    shop_uid: snapshot?.shop_uid ?? currentUser.uid,
+    shop_email: snapshot?.shop_email ?? currentUser.email ?? null,
+    stats: snapshot?.stats || {},
+    sizeBytes: jsonString.length,
+    chunkCount: chunks.length,
+    updatedAt: new Date().toISOString(),
+    updatedBy: currentUser.uid,
+  };
+
+  try {
+    if (chunks.length <= 1) {
+      await setDoc(latestRef, {
+        ...manifest,
+        payload: chunks[0] ?? '',
+      });
+    } else {
+      for (let start = 0; start < chunks.length; start += FIRESTORE_BATCH_WRITE_LIMIT) {
+        const batch = writeBatch(firestore);
+        const end = Math.min(start + FIRESTORE_BATCH_WRITE_LIMIT, chunks.length);
+        for (let i = start; i < end; i += 1) {
+          const chunkRef = doc(firestore, 'shops', targetId, 'backups', 'latest', 'chunks', String(i));
+          batch.set(chunkRef, { index: i, data: chunks[i] });
+        }
+        // Commit manifest with the final chunk batch so readers never see a newer chunkCount before chunks exist.
+        if (end === chunks.length) {
+          batch.set(latestRef, { ...manifest, payload: null });
+        }
+        await batch.commit();
+      }
+    }
+  } catch (err) {
+    throw mapCloudBackupError(err);
+  }
 
   // Cache metadata locally
   const meta = {
@@ -239,7 +271,7 @@ export async function recordRestoredBackupMeta(snapshot, shopId = null) {
 }
 
 /**
- * Downloads the latest backup snapshot from Firebase Storage.
+ * Downloads the latest backup snapshot from Cloud Firestore.
  */
 export async function downloadLatestBackup(shopId = null) {
   const currentUser = auth.currentUser;
@@ -248,34 +280,57 @@ export async function downloadLatestBackup(shopId = null) {
   }
 
   const targetId = shopId || currentUser.uid;
-  const latestRef = ref(storage, `backups/${targetId}/latest_backup.json`);
+  const latestRef = doc(firestore, 'shops', targetId, 'backups', 'latest');
 
-  let downloadUrl;
+  let latestSnap;
   try {
-    downloadUrl = await getDownloadURL(latestRef);
+    latestSnap = await getDoc(latestRef);
   } catch (err) {
-    const code = err?.code || '';
-    if (code === 'storage/object-not-found') {
-      throw new Error('No cloud backup found for this store account yet. Run "Back Up Now" first.');
-    }
-    if (code === 'storage/unauthorized') {
-      throw new Error('Permission denied when accessing cloud backup. Please sign in again or check storage permissions.');
-    }
-    throw err;
+    throw mapCloudBackupError(err);
   }
 
-  const response = await fetch(downloadUrl);
-  if (!response.ok) {
-    if (response.status === 404) {
-      throw new Error('No cloud backup found for this store account yet. Run "Back Up Now" first.');
-    }
-    if (response.status === 401 || response.status === 403) {
-      throw new Error('Permission denied when accessing cloud backup. Please sign in again or check storage permissions.');
-    }
-    throw new Error(`Failed to fetch cloud backup (${response.status})`);
+  if (!latestSnap.exists()) {
+    throw new Error('No cloud backup found for this store account yet. Run "Back Up Now" first.');
   }
 
-  const snapshot = await response.json();
+  const manifest = latestSnap.data();
+  let jsonString = '';
+
+  if (typeof manifest?.payload === 'string' && (manifest.chunkCount ?? 1) <= 1) {
+    jsonString = manifest.payload;
+  } else {
+    const chunkCount = Number(manifest?.chunkCount) || 0;
+    if (chunkCount <= 0) {
+      throw new Error('Downloaded backup format is invalid or corrupt.');
+    }
+
+    let chunkSnaps;
+    try {
+      chunkSnaps = await Promise.all(
+        Array.from({ length: chunkCount }, (_, i) =>
+          getDoc(doc(firestore, 'shops', targetId, 'backups', 'latest', 'chunks', String(i)))
+        )
+      );
+    } catch (err) {
+      throw mapCloudBackupError(err);
+    }
+
+    for (const chunkSnap of chunkSnaps) {
+      const chunkData = chunkSnap.exists() ? chunkSnap.data()?.data : null;
+      if (typeof chunkData !== 'string') {
+        throw new Error('Downloaded backup format is invalid or corrupt.');
+      }
+      jsonString += chunkData;
+    }
+  }
+
+  let snapshot;
+  try {
+    snapshot = JSON.parse(jsonString);
+  } catch (err) {
+    throw new Error('Downloaded backup format is invalid or corrupt.');
+  }
+
   if (!snapshot || !snapshot.data) {
     throw new Error('Downloaded backup format is invalid or corrupt.');
   }

@@ -23,24 +23,24 @@ jest.mock('../config/firebase', () => ({
       email: 'owner@cellventory.com',
     },
   },
-  storage: {
-    app: {
-      options: {
-        storageBucket: 'cellventory.firebasestorage.app',
-      },
-    },
-  },
+  firestore: { __mockFirestore: true },
 }));
 
-const mockGetIdToken = jest.fn().mockResolvedValue('mock-firebase-id-token');
-
-jest.mock('firebase/auth', () => ({
-  getIdToken: (...args) => mockGetIdToken(...args),
+const mockDoc = jest.fn((...segments) => ({ path: segments.slice(1).join('/') }));
+const mockGetDoc = jest.fn();
+const mockSetDoc = jest.fn().mockResolvedValue(undefined);
+const mockBatchSet = jest.fn();
+const mockBatchCommit = jest.fn().mockResolvedValue(undefined);
+const mockWriteBatch = jest.fn(() => ({
+  set: mockBatchSet,
+  commit: mockBatchCommit,
 }));
 
-jest.mock('firebase/storage', () => ({
-  ref: jest.fn((storage, path) => ({ path })),
-  getDownloadURL: jest.fn().mockResolvedValue('https://mockstorage.example.com/backup.json'),
+jest.mock('firebase/firestore', () => ({
+  doc: (...args) => mockDoc(...args),
+  getDoc: (...args) => mockGetDoc(...args),
+  setDoc: (...args) => mockSetDoc(...args),
+  writeBatch: (...args) => mockWriteBatch(...args),
 }));
 
 jest.mock('@react-native-async-storage/async-storage', () => ({
@@ -50,9 +50,8 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { getDownloadURL } from 'firebase/storage';
-
 import {
+  BACKUP_CHUNK_CHAR_LIMIT,
   checkAndRunHourlyAutoBackup,
   createDatabaseSnapshot,
   downloadLatestBackup,
@@ -67,11 +66,8 @@ import {
 describe('BackupService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    global.fetch = jest.fn().mockResolvedValue({
-      ok: true,
-      json: jest.fn().mockResolvedValue({ name: 'uploaded' }),
-      text: jest.fn().mockResolvedValue(''),
-    });
+    mockSetDoc.mockResolvedValue(undefined);
+    mockBatchCommit.mockResolvedValue(undefined);
   });
 
   describe('createDatabaseSnapshot()', () => {
@@ -110,9 +106,9 @@ describe('BackupService', () => {
   });
 
   describe('uploadBackupToCloud()', () => {
-    it('uploads JSON via Firebase Storage REST API and caches metadata with dateKey', async () => {
+    it('uploads JSON to Firestore and caches metadata with dateKey', async () => {
       const sampleSnapshot = {
-        version: '1.0.0',
+        version: '2.0.0',
         timestamp: '2026-11-28T10:00:00.000Z',
         shop_uid: 'user_test_123',
         stats: { items_count: 5, customers_count: 10, repairs_count: 2, sales_count: 8 },
@@ -122,25 +118,23 @@ describe('BackupService', () => {
       const expectedDateKey = getLocalDateKey(new Date(sampleSnapshot.timestamp));
       const meta = await uploadBackupToCloud(sampleSnapshot);
 
-      expect(mockGetIdToken).toHaveBeenCalled();
-      expect(global.fetch).toHaveBeenCalledWith(
-        expect.stringContaining(
-          `https://firebasestorage.googleapis.com/v0/b/cellventory.firebasestorage.app/o?uploadType=media&name=${encodeURIComponent(
-            'backups/user_test_123/latest_backup.json'
-          )}`
-        ),
+      expect(mockDoc).toHaveBeenCalledWith(
+        expect.anything(),
+        'shops',
+        'user_test_123',
+        'backups',
+        'latest'
+      );
+      expect(mockSetDoc).toHaveBeenCalledWith(
+        { path: 'shops/user_test_123/backups/latest' },
         expect.objectContaining({
-          method: 'POST',
-          headers: expect.objectContaining({
-            'Content-Type': 'application/json',
-            Authorization: 'Firebase mock-firebase-id-token',
-          }),
-          body: expect.any(String),
+          version: '2.0.0',
+          timestamp: '2026-11-28T10:00:00.000Z',
+          chunkCount: 1,
+          payload: expect.any(String),
         })
       );
-
-      // History upload removed — only latest_backup.json is written
-      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(mockWriteBatch).not.toHaveBeenCalled();
 
       expect(AsyncStorage.setItem).toHaveBeenCalledWith(
         '@cellventory_backup_meta_user_test_123',
@@ -148,6 +142,35 @@ describe('BackupService', () => {
       );
       expect(meta.stats.items_count).toBe(5);
       expect(meta.dateKey).toBe(expectedDateKey);
+    });
+
+    it('chunks large snapshots across Firestore subcollection documents', async () => {
+      const largeNote = 'x'.repeat(BACKUP_CHUNK_CHAR_LIMIT + 50);
+      const largeSnapshot = {
+        version: '2.0.0',
+        timestamp: '2026-11-28T10:00:00.000Z',
+        shop_uid: 'user_test_123',
+        stats: { items_count: 1 },
+        data: { items: [{ id: 1, notes: largeNote }], customers: [], repairs: [], sales: [] },
+      };
+
+      await uploadBackupToCloud(largeSnapshot, 'shop_abc');
+
+      expect(mockSetDoc).not.toHaveBeenCalled();
+      expect(mockWriteBatch).toHaveBeenCalledTimes(1);
+      expect(mockBatchSet).toHaveBeenCalledWith(
+        { path: 'shops/shop_abc/backups/latest/chunks/0' },
+        expect.objectContaining({ index: 0, data: expect.any(String) })
+      );
+      expect(mockBatchSet).toHaveBeenCalledWith(
+        { path: 'shops/shop_abc/backups/latest/chunks/1' },
+        expect.objectContaining({ index: 1, data: expect.any(String) })
+      );
+      expect(mockBatchSet).toHaveBeenCalledWith(
+        { path: 'shops/shop_abc/backups/latest' },
+        expect.objectContaining({ chunkCount: 2, payload: null })
+      );
+      expect(mockBatchCommit).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -185,7 +208,7 @@ describe('BackupService', () => {
       const res = await checkAndRunHourlyAutoBackup();
       expect(res.status).toBe('skipped');
       expect(res.timestamp).toBe(now.toISOString());
-      expect(global.fetch).not.toHaveBeenCalled();
+      expect(mockSetDoc).not.toHaveBeenCalled();
     });
 
     it('skips auto-backup when local database is empty and no prior backup metadata exists', async () => {
@@ -201,7 +224,7 @@ describe('BackupService', () => {
 
       const res = await checkAndRunHourlyAutoBackup();
       expect(res.status).toBe('skipped-empty');
-      expect(global.fetch).not.toHaveBeenCalled();
+      expect(mockSetDoc).not.toHaveBeenCalled();
     });
 
     it('runs backup automatically when the last successful upload is at least an hour old', async () => {
@@ -217,7 +240,7 @@ describe('BackupService', () => {
 
       const res = await checkAndRunHourlyAutoBackup();
       expect(res.status).toBe('uploaded');
-      expect(global.fetch).toHaveBeenCalled();
+      expect(mockSetDoc).toHaveBeenCalled();
     });
 
     it('records a visible failure status and does not upload when a table read fails', async () => {
@@ -229,7 +252,7 @@ describe('BackupService', () => {
 
       expect(result.status).toBe('error');
       expect(result.message).toBe(readError.message);
-      expect(global.fetch).not.toHaveBeenCalled();
+      expect(mockSetDoc).not.toHaveBeenCalled();
       expect(AsyncStorage.setItem).toHaveBeenCalledWith(
         '@cellventory_backup_meta_user_test_123',
         expect.stringContaining('"lastError":"Repairs table unavailable"')
@@ -238,13 +261,9 @@ describe('BackupService', () => {
 
     it('retries a failed backup at the next trigger because only successful uploads satisfy the interval', async () => {
       AsyncStorage.getItem.mockResolvedValue(null);
-      global.fetch
+      mockSetDoc
         .mockRejectedValueOnce(new Error('Network unavailable'))
-        .mockResolvedValueOnce({
-          ok: true,
-          json: jest.fn().mockResolvedValue({ name: 'uploaded' }),
-          text: jest.fn().mockResolvedValue(''),
-        });
+        .mockResolvedValueOnce(undefined);
       mockGetAllAsync
         .mockResolvedValueOnce([{ id: 1, name: 'Test Item' }])
         .mockResolvedValueOnce([])
@@ -266,7 +285,7 @@ describe('BackupService', () => {
 
       expect(firstAttempt.status).toBe('error');
       expect(retry.status).toBe('uploaded');
-      expect(global.fetch).toHaveBeenCalledTimes(2);
+      expect(mockSetDoc).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -447,25 +466,68 @@ describe('BackupService', () => {
   });
 
   describe('downloadLatestBackup()', () => {
-    it('maps storage/object-not-found to a clear message', async () => {
-      const notFoundErr = new Error('Object not found');
-      notFoundErr.code = 'storage/object-not-found';
-      getDownloadURL.mockRejectedValueOnce(notFoundErr);
+    it('maps missing backup document to a clear message', async () => {
+      mockGetDoc.mockResolvedValueOnce({ exists: () => false });
 
       await expect(downloadLatestBackup()).rejects.toThrow(
         'No cloud backup found for this store account yet'
       );
     });
 
-    it('maps HTTP 403 to a permission error message', async () => {
-      global.fetch.mockResolvedValueOnce({
-        ok: false,
-        status: 403,
-      });
+    it('maps permission-denied to a permission error message', async () => {
+      const permErr = new Error('Missing or insufficient permissions.');
+      permErr.code = 'permission-denied';
+      mockGetDoc.mockRejectedValueOnce(permErr);
 
       await expect(downloadLatestBackup()).rejects.toThrow(
         'Permission denied when accessing cloud backup'
       );
+    });
+
+    it('downloads and parses a single-document backup', async () => {
+      const sampleSnapshot = {
+        version: '2.0.0',
+        data: { items: [{ id: 1, name: 'Screen' }], customers: [], repairs: [], sales: [] },
+      };
+      mockGetDoc.mockResolvedValueOnce({
+        exists: () => true,
+        data: () => ({
+          chunkCount: 1,
+          payload: JSON.stringify(sampleSnapshot),
+        }),
+      });
+
+      const result = await downloadLatestBackup('shop_123');
+      expect(result).toEqual(sampleSnapshot);
+    });
+
+    it('reassembles multi-chunk backups from Firestore', async () => {
+      const sampleSnapshot = {
+        version: '2.0.0',
+        data: { items: [{ id: 2, name: 'Battery' }], customers: [], repairs: [], sales: [] },
+      };
+      const serialized = JSON.stringify(sampleSnapshot);
+      const mid = Math.floor(serialized.length / 2);
+
+      mockGetDoc
+        .mockResolvedValueOnce({
+          exists: () => true,
+          data: () => ({
+            chunkCount: 2,
+            payload: null,
+          }),
+        })
+        .mockResolvedValueOnce({
+          exists: () => true,
+          data: () => ({ index: 0, data: serialized.slice(0, mid) }),
+        })
+        .mockResolvedValueOnce({
+          exists: () => true,
+          data: () => ({ index: 1, data: serialized.slice(mid) }),
+        });
+
+      const result = await downloadLatestBackup('shop_123');
+      expect(result).toEqual(sampleSnapshot);
     });
   });
 

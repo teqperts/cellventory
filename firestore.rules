@@ -177,6 +177,14 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      match /backups/{backupId} {
+        allow read, write: if isGoogleUser() && hasActiveMembership(shopId);
+
+        match /chunks/{chunkId} {
+          allow read, write: if isGoogleUser() && hasActiveMembership(shopId);
+        }
+      }
+
       match /{collectionName}/{docId} {
         allow read, write: if isGoogleUser()
           && collectionName in [
