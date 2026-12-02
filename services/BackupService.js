@@ -116,18 +116,18 @@ export async function createDatabaseSnapshot() {
 /**
  * Uploads snapshot JSON to Firebase Storage under the authenticated store user's folder.
  */
-export async function uploadBackupToCloud(snapshot) {
+export async function uploadBackupToCloud(snapshot, shopId = null) {
   const currentUser = auth.currentUser;
   if (!currentUser) {
     throw new Error('You must be logged in to back up data to the cloud.');
   }
 
-  const uid = currentUser.uid;
+  const targetId = shopId || currentUser.uid;
   const jsonString = JSON.stringify(snapshot, null, 2);
   const todayKey = getLocalDateKey(snapshot?.timestamp ? new Date(snapshot.timestamp) : new Date());
 
   // Upload latest backup (overwrites previous — no history kept)
-  await uploadJsonToFirebaseStorage(`backups/${uid}/latest_backup.json`, jsonString, currentUser);
+  await uploadJsonToFirebaseStorage(`backups/${targetId}/latest_backup.json`, jsonString, currentUser);
 
   // Cache metadata locally
   const meta = {
@@ -139,7 +139,7 @@ export async function uploadBackupToCloud(snapshot) {
     sizeBytes: jsonString.length,
   };
 
-  await AsyncStorage.setItem(`${BACKUP_META_PREFIX}${uid}`, JSON.stringify(meta)).catch(() => {});
+  await AsyncStorage.setItem(`${BACKUP_META_PREFIX}${targetId}`, JSON.stringify(meta)).catch(() => {});
 
   return meta;
 }
@@ -164,23 +164,25 @@ export function isSnapshotEmpty(snapshot) {
 /**
  * Fetches cached backup metadata for the active store user.
  */
-export async function getLocalBackupMeta() {
+export async function getLocalBackupMeta(shopId = null) {
   const currentUser = auth.currentUser;
   if (!currentUser) return null;
 
+  const targetId = shopId || currentUser.uid;
   try {
-    const raw = await AsyncStorage.getItem(`${BACKUP_META_PREFIX}${currentUser.uid}`);
+    const raw = await AsyncStorage.getItem(`${BACKUP_META_PREFIX}${targetId}`);
     return raw ? JSON.parse(raw) : null;
   } catch (e) {
     return null;
   }
 }
 
-export async function recordBackupFailure(error) {
+export async function recordBackupFailure(error, shopId = null) {
   const currentUser = auth.currentUser;
   if (!currentUser) return null;
 
-  const previousMeta = await getLocalBackupMeta();
+  const targetId = shopId || currentUser.uid;
+  const previousMeta = await getLocalBackupMeta(targetId);
   const meta = {
     ...(previousMeta || {}),
     lastAttemptAt: new Date().toISOString(),
@@ -189,7 +191,7 @@ export async function recordBackupFailure(error) {
 
   try {
     await AsyncStorage.setItem(
-      `${BACKUP_META_PREFIX}${currentUser.uid}`,
+      `${BACKUP_META_PREFIX}${targetId}`,
       JSON.stringify(meta)
     );
   } catch (storageError) {
@@ -199,10 +201,11 @@ export async function recordBackupFailure(error) {
   return meta;
 }
 
-export async function recordRestoredBackupMeta(snapshot) {
+export async function recordRestoredBackupMeta(snapshot, shopId = null) {
   const currentUser = auth.currentUser;
   if (!currentUser || !snapshot) return null;
 
+  const targetId = shopId || currentUser.uid;
   const timestamp = snapshot.timestamp || new Date().toISOString();
   const data = snapshot.data || {};
   const stats = snapshot.stats || {
@@ -225,7 +228,7 @@ export async function recordRestoredBackupMeta(snapshot) {
 
   try {
     await AsyncStorage.setItem(
-      `${BACKUP_META_PREFIX}${currentUser.uid}`,
+      `${BACKUP_META_PREFIX}${targetId}`,
       JSON.stringify(meta)
     );
   } catch (storageError) {
@@ -238,14 +241,14 @@ export async function recordRestoredBackupMeta(snapshot) {
 /**
  * Downloads the latest backup snapshot from Firebase Storage.
  */
-export async function downloadLatestBackup() {
+export async function downloadLatestBackup(shopId = null) {
   const currentUser = auth.currentUser;
   if (!currentUser) {
     throw new Error('You must be logged in to restore from cloud.');
   }
 
-  const uid = currentUser.uid;
-  const latestRef = ref(storage, `backups/${uid}/latest_backup.json`);
+  const targetId = shopId || currentUser.uid;
+  const latestRef = ref(storage, `backups/${targetId}/latest_backup.json`);
 
   let downloadUrl;
   try {
@@ -330,8 +333,8 @@ export async function restoreDatabaseSnapshot(snapshot) {
     await db.runAsync('DELETE FROM sqlite_sequence WHERE name="items";').catch(() => {});
     for (const item of items) {
       await db.runAsync(
-        `INSERT INTO items (id, category, name, brand, model, part_type, quantity, cost_price, selling_price, added_on, notes, imei)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        `INSERT INTO items (id, category, name, brand, model, part_type, quantity, cost_price, selling_price, added_on, notes, imei, sync_id, created_on, created_by, updated_on, updated_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           item.id ?? null,
           item.category ?? null,
@@ -345,6 +348,11 @@ export async function restoreDatabaseSnapshot(snapshot) {
           item.added_on ?? null,
           item.notes ?? null,
           item.imei ?? null,
+          item.sync_id ?? null,
+          item.created_on ?? item.added_on ?? restoredAt,
+          item.created_by ?? 'restore',
+          item.updated_on ?? item.added_on ?? restoredAt,
+          item.updated_by ?? 'restore',
         ]
       );
     }
@@ -354,8 +362,9 @@ export async function restoreDatabaseSnapshot(snapshot) {
     for (const c of customers) {
       await db.runAsync(
         `INSERT INTO customers (
-          id, name, phone, alt_phone, email, address, notes, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          id, name, phone, alt_phone, email, address, notes, created_at, updated_at,
+          sync_id, created_on, created_by, updated_on, updated_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           c.id ?? null,
           c.name ?? '',
@@ -366,6 +375,11 @@ export async function restoreDatabaseSnapshot(snapshot) {
           c.notes ?? null,
           c.created_at ?? null,
           c.updated_at ?? c.created_at ?? null,
+          c.sync_id ?? null,
+          c.created_on ?? c.created_at ?? restoredAt,
+          c.created_by ?? 'restore',
+          c.updated_on ?? c.updated_at ?? c.created_at ?? restoredAt,
+          c.updated_by ?? 'restore',
         ]
       );
     }
@@ -375,8 +389,9 @@ export async function restoreDatabaseSnapshot(snapshot) {
     for (const d of devices) {
       await db.runAsync(
         `INSERT INTO devices (
-          id, customer_id, imei, brand, model, device_type, serial_number, notes, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          id, customer_id, imei, brand, model, device_type, serial_number, notes, created_at, updated_at,
+          sync_id, created_on, created_by, updated_on, updated_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           d.id ?? null,
           d.customer_id ?? null,
@@ -388,6 +403,11 @@ export async function restoreDatabaseSnapshot(snapshot) {
           d.notes ?? null,
           d.created_at ?? null,
           d.updated_at ?? null,
+          d.sync_id ?? null,
+          d.created_on ?? d.created_at ?? restoredAt,
+          d.created_by ?? 'restore',
+          d.updated_on ?? d.updated_at ?? d.created_at ?? restoredAt,
+          d.updated_by ?? 'restore',
         ]
       );
     }
@@ -398,8 +418,9 @@ export async function restoreDatabaseSnapshot(snapshot) {
       await db.runAsync(
         `INSERT INTO enquiries (
           id, customer_id, device_id, customer_name, customer_phone, alt_phone,
-          device_model, imei, notes, status, estimated_cost, closed_at, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          device_model, imei, notes, status, estimated_cost, closed_at, created_at, updated_at,
+          sync_id, created_on, created_by, updated_on, updated_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           e.id ?? null,
           e.customer_id ?? null,
@@ -415,6 +436,11 @@ export async function restoreDatabaseSnapshot(snapshot) {
           e.closed_at ?? null,
           e.created_at ?? null,
           e.updated_at ?? null,
+          e.sync_id ?? null,
+          e.created_on ?? e.created_at ?? restoredAt,
+          e.created_by ?? 'restore',
+          e.updated_on ?? e.updated_at ?? e.created_at ?? restoredAt,
+          e.updated_by ?? 'restore',
         ]
       );
     }
@@ -426,8 +452,8 @@ export async function restoreDatabaseSnapshot(snapshot) {
         `INSERT INTO repairs (
           id, customer_id, device_id, enquiry_id, device_model, imei, issue, status, delivery_date,
           estimated_cost, advance_paid, notes, passcode, passcode_disabled, sim_returned, sd_returned, alt_phone,
-          created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          created_at, updated_at, sync_id, created_on, created_by, updated_on, updated_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           r.id ?? null,
           r.customer_id,
@@ -448,6 +474,11 @@ export async function restoreDatabaseSnapshot(snapshot) {
           r.alt_phone ?? null,
           r.created_at ?? null,
           r.updated_at ?? null,
+          r.sync_id ?? null,
+          r.created_on ?? r.created_at ?? restoredAt,
+          r.created_by ?? 'restore',
+          r.updated_on ?? r.updated_at ?? r.created_at ?? restoredAt,
+          r.updated_by ?? 'restore',
         ]
       );
     }
@@ -456,8 +487,8 @@ export async function restoreDatabaseSnapshot(snapshot) {
     await db.runAsync('DELETE FROM sqlite_sequence WHERE name="sales";').catch(() => {});
     for (const s of sales) {
       await db.runAsync(
-        `INSERT INTO sales (id, item_id, customer_id, enquiry_id, item_name, category, quantity, cost_price, sold_price, payment_mode, customer_name, customer_phone, notes, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        `INSERT INTO sales (id, item_id, customer_id, enquiry_id, item_name, category, quantity, cost_price, sold_price, payment_mode, customer_name, customer_phone, notes, created_at, sync_id, created_on, created_by, updated_on, updated_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           s.id ?? null,
           s.item_id ?? null,
@@ -473,6 +504,11 @@ export async function restoreDatabaseSnapshot(snapshot) {
           s.customer_phone ?? null,
           s.notes ?? null,
           s.created_at ?? null,
+          s.sync_id ?? null,
+          s.created_on ?? s.created_at ?? restoredAt,
+          s.created_by ?? 'restore',
+          s.updated_on ?? s.created_at ?? restoredAt,
+          s.updated_by ?? 'restore',
         ]
       );
     }
@@ -483,8 +519,8 @@ export async function restoreDatabaseSnapshot(snapshot) {
         await db.runAsync(
           `INSERT INTO inventory_movements (
             id, item_id, item_name, movement_type, quantity_delta, quantity_before, quantity_after,
-            source_type, source_id, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+            source_type, source_id, created_at, sync_id, created_on, created_by, updated_on, updated_by
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
           [
             movement.id ?? null,
             movement.item_id ?? null,
@@ -496,6 +532,11 @@ export async function restoreDatabaseSnapshot(snapshot) {
             movement.source_type ?? null,
             movement.source_id ?? null,
             movement.created_at ?? restoredAt,
+            movement.sync_id ?? null,
+            movement.created_on ?? movement.created_at ?? restoredAt,
+            movement.created_by ?? 'restore',
+            movement.updated_on ?? movement.created_at ?? restoredAt,
+            movement.updated_by ?? 'restore',
           ]
         );
       }
@@ -544,7 +585,7 @@ export async function restoreDatabaseSnapshot(snapshot) {
  * Checks whether an hourly cloud backup is due and runs it in the background.
  * Deduplicates concurrent triggers from startup, foreground resume, and periodic timers.
  */
-export async function checkAndRunHourlyAutoBackup() {
+export async function checkAndRunHourlyAutoBackup(shopId = null) {
   const currentUser = auth.currentUser;
   if (!currentUser) return { status: 'no-user' };
 
@@ -554,7 +595,7 @@ export async function checkAndRunHourlyAutoBackup() {
 
   activeAutoBackupPromise = (async () => {
     try {
-      const meta = await getLocalBackupMeta();
+      const meta = await getLocalBackupMeta(shopId);
       if (!shouldRunHourlyBackup(meta, new Date())) {
         return { status: 'skipped', timestamp: meta?.timestamp };
       }
@@ -564,12 +605,12 @@ export async function checkAndRunHourlyAutoBackup() {
         return { status: 'skipped-empty' };
       }
 
-      const uploadedMeta = await uploadBackupToCloud(snapshot);
+      const uploadedMeta = await uploadBackupToCloud(snapshot, shopId);
       return { status: 'uploaded', meta: uploadedMeta };
     } catch (err) {
       // Preserve local access; surface the failure in the backup settings and retry later.
       const msg = err?.message || String(err);
-      const failureMeta = await recordBackupFailure(err);
+      const failureMeta = await recordBackupFailure(err, shopId);
       console.warn('Hourly auto-backup warning:', msg);
       return { status: 'error', message: msg, meta: failureMeta };
     } finally {

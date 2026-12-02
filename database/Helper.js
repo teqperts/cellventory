@@ -5,6 +5,51 @@ import { isUnconvertedEnquiry } from '../utils/enquiries';
 
 let cachedDb = null;
 let dbInitPromise = null;
+let currentActor = 'local';
+let localMutationListener = null;
+let syncWriteDepth = 0;
+
+export function setCurrentActor(actor) {
+  currentActor = typeof actor === 'string' && actor.trim() ? actor.trim() : 'local';
+}
+
+export function getCurrentActor() {
+  return currentActor;
+}
+
+export function setLocalMutationListener(listener) {
+  localMutationListener = typeof listener === 'function' ? listener : null;
+}
+
+function generateSyncId() {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}-${Math.random()
+    .toString(36)
+    .slice(2, 6)}`;
+}
+
+async function recordSyncMutation(db, tableName, syncId, operation = 'upsert') {
+  if (syncWriteDepth > 0 || !syncId) return;
+  try {
+    await db.runAsync(
+      `INSERT INTO sync_outbox (table_name, sync_id, operation, created_at)
+       VALUES (?, ?, ?, ?)`,
+      [tableName, syncId, operation, new Date().toISOString()]
+    );
+  } catch (e) {
+    // Ignore in mocked/minimal test environments
+  }
+}
+
+function emitLocalMutation() {
+  if (syncWriteDepth > 0) return;
+  if (typeof localMutationListener === 'function') {
+    try {
+      localMutationListener();
+    } catch (e) {
+      // Never block local DB operations on sync listener errors
+    }
+  }
+}
 
 export async function getDatabase() {
   if (cachedDb) return cachedDb;
@@ -27,7 +72,12 @@ export async function getDatabase() {
       selling_price REAL,
       added_on TEXT,
       notes TEXT,
-      imei TEXT
+      imei TEXT,
+      sync_id TEXT,
+      created_on TEXT,
+      created_by TEXT,
+      updated_on TEXT,
+      updated_by TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_items_imei ON items(imei);
 
@@ -40,7 +90,12 @@ export async function getDatabase() {
       address TEXT,
       notes TEXT,
       created_at TEXT,
-      updated_at TEXT
+      updated_at TEXT,
+      sync_id TEXT,
+      created_on TEXT,
+      created_by TEXT,
+      updated_on TEXT,
+      updated_by TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_customers_phone ON customers(phone);
 
@@ -54,7 +109,12 @@ export async function getDatabase() {
       serial_number TEXT,
       notes TEXT,
       created_at TEXT,
-      updated_at TEXT
+      updated_at TEXT,
+      sync_id TEXT,
+      created_on TEXT,
+      created_by TEXT,
+      updated_on TEXT,
+      updated_by TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_devices_imei ON devices(imei);
     CREATE INDEX IF NOT EXISTS idx_devices_customer_id ON devices(customer_id);
@@ -73,7 +133,12 @@ export async function getDatabase() {
       estimated_cost REAL DEFAULT 0,
       closed_at TEXT,
       created_at TEXT,
-      updated_at TEXT
+      updated_at TEXT,
+      sync_id TEXT,
+      created_on TEXT,
+      created_by TEXT,
+      updated_on TEXT,
+      updated_by TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_enquiries_status ON enquiries(status);
     CREATE INDEX IF NOT EXISTS idx_enquiries_phone ON enquiries(customer_phone);
@@ -98,7 +163,12 @@ export async function getDatabase() {
       sd_returned INTEGER DEFAULT 0,
       alt_phone TEXT,
       created_at TEXT,
-      updated_at TEXT
+      updated_at TEXT,
+      sync_id TEXT,
+      created_on TEXT,
+      created_by TEXT,
+      updated_on TEXT,
+      updated_by TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_repairs_customer_id ON repairs(customer_id);
     CREATE INDEX IF NOT EXISTS idx_repairs_device_id ON repairs(device_id);
@@ -121,7 +191,12 @@ export async function getDatabase() {
       customer_name TEXT,
       customer_phone TEXT,
       notes TEXT,
-      created_at TEXT
+      created_at TEXT,
+      sync_id TEXT,
+      created_on TEXT,
+      created_by TEXT,
+      updated_on TEXT,
+      updated_by TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_sales_item_id ON sales(item_id);
     CREATE INDEX IF NOT EXISTS idx_sales_customer_id ON sales(customer_id);
@@ -138,13 +213,32 @@ export async function getDatabase() {
       quantity_after INTEGER,
       source_type TEXT,
       source_id INTEGER,
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      sync_id TEXT,
+      created_on TEXT,
+      created_by TEXT,
+      updated_on TEXT,
+      updated_by TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_inventory_movements_item_created
       ON inventory_movements(item_id, created_at DESC, id DESC);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_inventory_movements_source
       ON inventory_movements(source_type, source_id)
       WHERE source_type IS NOT NULL AND source_id IS NOT NULL;
+
+    CREATE TABLE IF NOT EXISTS sync_outbox (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      table_name TEXT NOT NULL,
+      sync_id TEXT NOT NULL,
+      operation TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_sync_outbox_table_sync ON sync_outbox(table_name, sync_id);
+
+    CREATE TABLE IF NOT EXISTS sync_meta (
+      key TEXT PRIMARY KEY,
+      value TEXT
+    );
   `);
 
       // Migrate v1 -> v2 cleanly if legacy 'purpose' column exists on customers
@@ -198,6 +292,98 @@ export async function getDatabase() {
           // Column already exists
         }
       }
+
+      // Ensure audit & sync columns exist on all 7 tables when upgrading existing DBs
+      const syncAuditTables = [
+        'items',
+        'customers',
+        'devices',
+        'enquiries',
+        'repairs',
+        'sales',
+        'inventory_movements',
+      ];
+      for (const tableName of syncAuditTables) {
+        for (const colDef of [
+          'sync_id TEXT',
+          'created_on TEXT',
+          'created_by TEXT',
+          'updated_on TEXT',
+          'updated_by TEXT',
+        ]) {
+          try {
+            await db.execAsync(`ALTER TABLE ${tableName} ADD COLUMN ${colDef};`);
+          } catch (e) {
+            // Column already exists
+          }
+        }
+        try {
+          await db.execAsync(
+            `CREATE UNIQUE INDEX IF NOT EXISTS idx_${tableName}_sync_id ON ${tableName}(sync_id);`
+          );
+        } catch (e) {}
+      }
+
+      // Backfill sync_id and audit columns for existing rows
+      try {
+        await db.execAsync(`
+          UPDATE items SET
+            sync_id = COALESCE(sync_id, 'items-' || id || '-' || hex(randomblob(4))),
+            created_on = COALESCE(created_on, added_on, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            created_by = COALESCE(created_by, 'local'),
+            updated_on = COALESCE(updated_on, added_on, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            updated_by = COALESCE(updated_by, 'local')
+          WHERE sync_id IS NULL OR created_on IS NULL OR updated_on IS NULL;
+
+          UPDATE customers SET
+            sync_id = COALESCE(sync_id, 'customers-' || id || '-' || hex(randomblob(4))),
+            created_on = COALESCE(created_on, created_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            created_by = COALESCE(created_by, 'local'),
+            updated_on = COALESCE(updated_on, updated_at, created_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            updated_by = COALESCE(updated_by, 'local')
+          WHERE sync_id IS NULL OR created_on IS NULL OR updated_on IS NULL;
+
+          UPDATE devices SET
+            sync_id = COALESCE(sync_id, 'devices-' || id || '-' || hex(randomblob(4))),
+            created_on = COALESCE(created_on, created_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            created_by = COALESCE(created_by, 'local'),
+            updated_on = COALESCE(updated_on, updated_at, created_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            updated_by = COALESCE(updated_by, 'local')
+          WHERE sync_id IS NULL OR created_on IS NULL OR updated_on IS NULL;
+
+          UPDATE enquiries SET
+            sync_id = COALESCE(sync_id, 'enquiries-' || id || '-' || hex(randomblob(4))),
+            created_on = COALESCE(created_on, created_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            created_by = COALESCE(created_by, 'local'),
+            updated_on = COALESCE(updated_on, updated_at, created_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            updated_by = COALESCE(updated_by, 'local')
+          WHERE sync_id IS NULL OR created_on IS NULL OR updated_on IS NULL;
+
+          UPDATE repairs SET
+            sync_id = COALESCE(sync_id, 'repairs-' || id || '-' || hex(randomblob(4))),
+            created_on = COALESCE(created_on, created_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            created_by = COALESCE(created_by, 'local'),
+            updated_on = COALESCE(updated_on, updated_at, created_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            updated_by = COALESCE(updated_by, 'local')
+          WHERE sync_id IS NULL OR created_on IS NULL OR updated_on IS NULL;
+
+          UPDATE sales SET
+            sync_id = COALESCE(sync_id, 'sales-' || id || '-' || hex(randomblob(4))),
+            created_on = COALESCE(created_on, created_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            created_by = COALESCE(created_by, 'local'),
+            updated_on = COALESCE(updated_on, created_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            updated_by = COALESCE(updated_by, 'local')
+          WHERE sync_id IS NULL OR created_on IS NULL OR updated_on IS NULL;
+
+          UPDATE inventory_movements SET
+            sync_id = COALESCE(sync_id, 'movements-' || id || '-' || hex(randomblob(4))),
+            created_on = COALESCE(created_on, created_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            created_by = COALESCE(created_by, 'local'),
+            updated_on = COALESCE(updated_on, created_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            updated_by = COALESCE(updated_by, 'local')
+          WHERE sync_id IS NULL OR created_on IS NULL OR updated_on IS NULL;
+        `);
+      } catch (e) {}
 
       try {
         await db.execAsync('PRAGMA user_version = 2;');
@@ -257,11 +443,13 @@ async function insertInventoryMovement(
     createdAt = new Date().toISOString(),
   }
 ) {
+  const syncId = generateSyncId();
+  const actor = getCurrentActor();
   await db.runAsync(
     `INSERT INTO inventory_movements (
       item_id, item_name, movement_type, quantity_delta, quantity_before, quantity_after,
-      source_type, source_id, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      source_type, source_id, created_at, sync_id, created_on, created_by, updated_on, updated_by
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       itemId ?? null,
       itemName,
@@ -272,8 +460,14 @@ async function insertInventoryMovement(
       sourceType ?? null,
       sourceId ?? null,
       createdAt,
+      syncId,
+      createdAt,
+      actor,
+      createdAt,
+      actor,
     ]
   );
+  await recordSyncMutation(db, 'inventory_movements', syncId, 'upsert');
 }
 
 export async function addItem(form) {
@@ -302,6 +496,8 @@ export async function addItem(form) {
   const parsedCost = cost_price && !isNaN(cost_price) ? parseFloat(cost_price) : 0;
   const parsedSelling = selling_price && !isNaN(selling_price) ? parseFloat(selling_price) : 0;
   const added_on = new Date().toISOString();
+  const syncId = generateSyncId();
+  const actor = getCurrentActor();
 
   const db = await getDatabase();
   let itemId;
@@ -310,8 +506,9 @@ export async function addItem(form) {
       `INSERT INTO items (
         category, name, brand, model, part_type,
         quantity, cost_price, selling_price,
-        added_on, notes, imei
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        added_on, notes, imei,
+        sync_id, created_on, created_by, updated_on, updated_by
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         category,
         name,
@@ -324,9 +521,15 @@ export async function addItem(form) {
         added_on,
         notes || '',
         (imei || '').trim(),
+        syncId,
+        added_on,
+        actor,
+        added_on,
+        actor,
       ]
     );
     itemId = result.lastInsertRowId;
+    await recordSyncMutation(db, 'items', syncId, 'upsert');
     await insertInventoryMovement(db, {
       itemId,
       itemName: name,
@@ -340,7 +543,17 @@ export async function addItem(form) {
     });
   });
 
-  return { id: itemId, ...form, added_on };
+  emitLocalMutation();
+  return {
+    id: itemId,
+    ...form,
+    added_on,
+    sync_id: syncId,
+    created_on: added_on,
+    created_by: actor,
+    updated_on: added_on,
+    updated_by: actor,
+  };
 }
 
 export async function getAllItems() {
@@ -393,16 +606,20 @@ export async function updateItem(id, form) {
   const parsedCost = cost_price && !isNaN(cost_price) ? parseFloat(cost_price) : 0;
   const parsedSelling = selling_price && !isNaN(selling_price) ? parseFloat(selling_price) : 0;
 
+  const updated_on = new Date().toISOString();
+  const actor = getCurrentActor();
+
   const db = await getDatabase();
   await db.withTransactionAsync(async () => {
     const existing = await db.getFirstAsync(
-      'SELECT id, name, quantity FROM items WHERE id = ?',
+      'SELECT id, name, quantity, sync_id FROM items WHERE id = ?',
       [id]
     );
     await db.runAsync(
       `UPDATE items SET
         category = ?, name = ?, brand = ?, model = ?, part_type = ?,
-        quantity = ?, cost_price = ?, selling_price = ?, notes = ?, imei = ?
+        quantity = ?, cost_price = ?, selling_price = ?, notes = ?, imei = ?,
+        updated_on = ?, updated_by = ?
       WHERE id = ?`,
       [
         category,
@@ -415,9 +632,12 @@ export async function updateItem(id, form) {
         parsedSelling,
         notes || '',
         (imei || '').trim(),
+        updated_on,
+        actor,
         id,
       ]
     );
+    await recordSyncMutation(db, 'items', existing?.sync_id, 'upsert');
 
     if (existing && Number(existing.quantity) !== parsedQty) {
       const quantityBefore = Number(existing.quantity) || 0;
@@ -433,15 +653,16 @@ export async function updateItem(id, form) {
     }
   });
 
-  return { id, ...form };
+  emitLocalMutation();
+  return { id, ...form, updated_on, updated_by: actor };
 }
 
 export async function deleteItem(id) {
   if (!id) throw new Error('Item ID is required');
   const db = await getDatabase();
-  return await db.withTransactionAsync(async () => {
+  const res = await db.withTransactionAsync(async () => {
     const existing = await db.getFirstAsync(
-      'SELECT id, name, quantity FROM items WHERE id = ?',
+      'SELECT id, name, quantity, sync_id FROM items WHERE id = ?',
       [id]
     );
     if (existing) {
@@ -457,9 +678,12 @@ export async function deleteItem(id) {
         sourceId: id,
       });
       await db.runAsync('UPDATE inventory_movements SET item_id = NULL WHERE item_id = ?', [id]);
+      await recordSyncMutation(db, 'items', existing.sync_id, 'delete');
     }
     return await db.runAsync('DELETE FROM items WHERE id = ?', [id]);
   });
+  emitLocalMutation();
+  return res;
 }
 
 export async function adjustItemQuantity(id, delta) {
@@ -469,10 +693,12 @@ export async function adjustItemQuantity(id, delta) {
     throw new Error('Valid non-zero delta is required');
   }
 
+  const updated_on = new Date().toISOString();
+  const actor = getCurrentActor();
   const db = await getDatabase();
   await db.withTransactionAsync(async () => {
     const item = await db.getFirstAsync(
-      'SELECT id, name, quantity FROM items WHERE id = ?',
+      'SELECT id, name, quantity, sync_id FROM items WHERE id = ?',
       [id]
     );
     if (!item) throw new Error('Item not found');
@@ -480,9 +706,10 @@ export async function adjustItemQuantity(id, delta) {
     const quantityBefore = Number(item.quantity) || 0;
     const quantityAfter = Math.max(0, quantityBefore + parsedDelta);
     await db.runAsync(
-      `UPDATE items SET quantity = MAX(0, quantity + ?) WHERE id = ?`,
-      [parsedDelta, id]
+      `UPDATE items SET quantity = MAX(0, quantity + ?), updated_on = ?, updated_by = ? WHERE id = ?`,
+      [parsedDelta, updated_on, actor, id]
     );
+    await recordSyncMutation(db, 'items', item.sync_id, 'upsert');
     if (quantityAfter !== quantityBefore) {
       await insertInventoryMovement(db, {
         itemId: id,
@@ -495,6 +722,7 @@ export async function adjustItemQuantity(id, delta) {
       });
     }
   });
+  emitLocalMutation();
   return await getItemById(id);
 }
 
@@ -570,6 +798,7 @@ export async function recordSale({
       }
     }
 
+    const actor = getCurrentActor();
     // Link or create customer if phone is provided and no customer_id yet
     cleanPhone = String(customer_phone || sourceEnquiry?.customer_phone || '').trim();
     cleanName = String(customer_name || sourceEnquiry?.customer_name || '').trim();
@@ -581,18 +810,20 @@ export async function recordSale({
       if (existingCust) {
         resolvedCustomerId = existingCust.id;
       } else if (cleanName) {
+        const custSyncId = generateSyncId();
         const custRes = await db.runAsync(
-          'INSERT INTO customers (name, phone, created_at, updated_at) VALUES (?, ?, ?, ?)',
-          [cleanName, cleanPhone, created_at, created_at]
+          'INSERT INTO customers (name, phone, created_at, updated_at, sync_id, created_on, created_by, updated_on, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [cleanName, cleanPhone, created_at, created_at, custSyncId, created_at, actor, created_at, actor]
         );
         resolvedCustomerId = custRes.lastInsertRowId;
+        await recordSyncMutation(db, 'customers', custSyncId, 'upsert');
       }
     }
 
     let currentItem = null;
     if (item_id) {
       currentItem = await db.getFirstAsync(
-        'SELECT id, name, quantity FROM items WHERE id = ?',
+        'SELECT id, name, quantity, sync_id FROM items WHERE id = ?',
         [item_id]
       );
       if (!currentItem) throw new Error('Item not found');
@@ -601,11 +832,13 @@ export async function recordSale({
       }
     }
 
+    const saleSyncId = generateSyncId();
     const result = await db.runAsync(
       `INSERT INTO sales (
         item_id, customer_id, enquiry_id, item_name, category, quantity, cost_price, sold_price,
-        payment_mode, customer_name, customer_phone, notes, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        payment_mode, customer_name, customer_phone, notes, created_at,
+        sync_id, created_on, created_by, updated_on, updated_by
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         item_id || null,
         resolvedCustomerId,
@@ -620,17 +853,24 @@ export async function recordSale({
         cleanPhone,
         (notes || '').trim(),
         created_at,
+        saleSyncId,
+        created_at,
+        actor,
+        created_at,
+        actor,
       ]
     );
     saleId = result.lastInsertRowId;
+    await recordSyncMutation(db, 'sales', saleSyncId, 'upsert');
 
     if (currentItem) {
       const quantityBefore = Number(currentItem.quantity);
       const quantityAfter = quantityBefore - parsedQty;
       await db.runAsync(
-        `UPDATE items SET quantity = quantity - ? WHERE id = ?`,
-        [parsedQty, item_id]
+        `UPDATE items SET quantity = quantity - ?, updated_on = ?, updated_by = ? WHERE id = ?`,
+        [parsedQty, created_at, actor, item_id]
       );
+      await recordSyncMutation(db, 'items', currentItem.sync_id, 'upsert');
       await insertInventoryMovement(db, {
         itemId: item_id,
         itemName: item_name,
@@ -652,15 +892,21 @@ export async function recordSale({
              customer_phone = COALESCE(NULLIF(?, ''), customer_phone),
              status = 'Converted',
              closed_at = ?,
-             updated_at = ?
+             updated_at = ?,
+             updated_on = ?,
+             updated_by = ?
          WHERE id = ?`,
-        [resolvedCustomerId, cleanName, cleanPhone, created_at, created_at, resolvedEnquiryId]
+        [resolvedCustomerId, cleanName, cleanPhone, created_at, created_at, created_at, actor, resolvedEnquiryId]
       );
       if (!conversion.changes) {
         throw new Error('Failed to convert enquiry after recording purchase');
       }
+      const enqRow = await db.getFirstAsync('SELECT sync_id FROM enquiries WHERE id = ?', [resolvedEnquiryId]);
+      await recordSyncMutation(db, 'enquiries', enqRow?.sync_id, 'upsert');
     }
   });
+
+  emitLocalMutation();
 
   const updatedItem = item_id ? await getItemById(item_id) : null;
 
@@ -692,10 +938,12 @@ export async function restockItem(itemId, addedQty, newCostPrice) {
     throw new Error('Valid restock quantity is required');
   }
 
+  const updated_on = new Date().toISOString();
+  const actor = getCurrentActor();
   const db = await getDatabase();
   await db.withTransactionAsync(async () => {
     const item = await db.getFirstAsync(
-      'SELECT id, name, quantity FROM items WHERE id = ?',
+      'SELECT id, name, quantity, sync_id FROM items WHERE id = ?',
       [itemId]
     );
     if (!item) throw new Error('Item not found');
@@ -709,15 +957,16 @@ export async function restockItem(itemId, addedQty, newCostPrice) {
       parseFloat(newCostPrice) > 0
     ) {
       await db.runAsync(
-        `UPDATE items SET quantity = quantity + ?, cost_price = ? WHERE id = ?`,
-        [parsedQty, parseFloat(newCostPrice), itemId]
+        `UPDATE items SET quantity = quantity + ?, cost_price = ?, updated_on = ?, updated_by = ? WHERE id = ?`,
+        [parsedQty, parseFloat(newCostPrice), updated_on, actor, itemId]
       );
     } else {
       await db.runAsync(
-        `UPDATE items SET quantity = quantity + ? WHERE id = ?`,
-        [parsedQty, itemId]
+        `UPDATE items SET quantity = quantity + ?, updated_on = ?, updated_by = ? WHERE id = ?`,
+        [parsedQty, updated_on, actor, itemId]
       );
     }
+    await recordSyncMutation(db, 'items', item.sync_id, 'upsert');
     await insertInventoryMovement(db, {
       itemId,
       itemName: item.name,
@@ -726,9 +975,11 @@ export async function restockItem(itemId, addedQty, newCostPrice) {
       quantityBefore,
       quantityAfter,
       sourceType: 'restock',
+      createdAt: updated_on,
     });
   });
 
+  emitLocalMutation();
   return await getItemById(itemId);
 }
 
@@ -842,12 +1093,17 @@ export async function findOrCreateCustomer({
   if (existing) {
     if (cleanName && cleanName !== existing.name && cleanName !== 'Walk-in Customer') {
       const updated_at = new Date().toISOString();
-      await db.runAsync('UPDATE customers SET name = ?, updated_at = ? WHERE id = ?', [
+      const actor = getCurrentActor();
+      await db.runAsync('UPDATE customers SET name = ?, updated_at = ?, updated_on = ?, updated_by = ? WHERE id = ?', [
         cleanName,
         updated_at,
+        updated_at,
+        actor,
         existing.id,
       ]);
-      return { ...existing, name: cleanName, updated_at };
+      await recordSyncMutation(db, 'customers', existing.sync_id, 'upsert');
+      emitLocalMutation();
+      return { ...existing, name: cleanName, updated_at, updated_on: updated_at, updated_by: actor };
     }
     return existing;
   }
@@ -857,8 +1113,10 @@ export async function findOrCreateCustomer({
   }
 
   const now = new Date().toISOString();
+  const syncId = generateSyncId();
+  const actor = getCurrentActor();
   const result = await db.runAsync(
-    'INSERT INTO customers (name, phone, alt_phone, email, address, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO customers (name, phone, alt_phone, email, address, notes, created_at, updated_at, sync_id, created_on, created_by, updated_on, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     [
       cleanName,
       cleanPhone,
@@ -868,8 +1126,15 @@ export async function findOrCreateCustomer({
       (notes || '').trim(),
       now,
       now,
+      syncId,
+      now,
+      actor,
+      now,
+      actor,
     ]
   );
+  await recordSyncMutation(db, 'customers', syncId, 'upsert');
+  emitLocalMutation();
 
   return {
     id: result.lastInsertRowId,
@@ -881,6 +1146,11 @@ export async function findOrCreateCustomer({
     notes: (notes || '').trim(),
     created_at: now,
     updated_at: now,
+    sync_id: syncId,
+    created_on: now,
+    created_by: actor,
+    updated_on: now,
+    updated_by: actor,
   };
 }
 
@@ -905,11 +1175,14 @@ export async function addCustomer(form) {
   }
 
   const now = new Date().toISOString();
+  const syncId = generateSyncId();
+  const actor = getCurrentActor();
   const db = await getDatabase();
   const result = await db.runAsync(
     `INSERT INTO customers (
-      name, phone, alt_phone, email, address, notes, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      name, phone, alt_phone, email, address, notes, created_at, updated_at,
+      sync_id, created_on, created_by, updated_on, updated_by
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       cleanName,
       cleanPhone,
@@ -919,8 +1192,15 @@ export async function addCustomer(form) {
       (notes || '').trim(),
       now,
       now,
+      syncId,
+      now,
+      actor,
+      now,
+      actor,
     ]
   );
+  await recordSyncMutation(db, 'customers', syncId, 'upsert');
+  emitLocalMutation();
 
   return {
     id: result.lastInsertRowId,
@@ -932,6 +1212,11 @@ export async function addCustomer(form) {
     notes: (notes || '').trim(),
     created_at: now,
     updated_at: now,
+    sync_id: syncId,
+    created_on: now,
+    created_by: actor,
+    updated_on: now,
+    updated_by: actor,
   };
 }
 
@@ -987,6 +1272,7 @@ export async function updateCustomer(id, form) {
   }
 
   const updated_at = new Date().toISOString();
+  const actor = getCurrentActor();
   const db = await getDatabase();
   await db.runAsync(
     `UPDATE customers SET
@@ -996,7 +1282,9 @@ export async function updateCustomer(id, form) {
       email = ?,
       address = ?,
       notes = ?,
-      updated_at = ?
+      updated_at = ?,
+      updated_on = ?,
+      updated_by = ?
     WHERE id = ?`,
     [
       cleanName,
@@ -1006,17 +1294,25 @@ export async function updateCustomer(id, form) {
       (address || '').trim(),
       (notes || '').trim(),
       updated_at,
+      updated_at,
+      actor,
       id,
     ]
   );
+  const updatedCustomer = await getCustomerById(id);
+  await recordSyncMutation(db, 'customers', updatedCustomer?.sync_id, 'upsert');
+  emitLocalMutation();
 
-  return await getCustomerById(id);
+  return updatedCustomer;
 }
 
 export async function deleteCustomer(id) {
   if (!id) throw new Error('Customer ID is required');
   const db = await getDatabase();
+  const existing = await db.getFirstAsync('SELECT sync_id FROM customers WHERE id = ?', [id]);
   await db.runAsync('DELETE FROM customers WHERE id = ?', [id]);
+  await recordSyncMutation(db, 'customers', existing?.sync_id, 'delete');
+  emitLocalMutation();
   return true;
 }
 
@@ -1087,11 +1383,14 @@ export async function findOrCreateDevice({
       const nextCustomerId = customer_id || existing.customer_id || null;
       const nextModel = cleanModel || existing.model;
       if (nextCustomerId !== existing.customer_id || nextModel !== existing.model) {
+        const actor = getCurrentActor();
         await db.runAsync(
-          'UPDATE devices SET customer_id = ?, model = ?, updated_at = ? WHERE id = ?',
-          [nextCustomerId, nextModel, now, existing.id]
+          'UPDATE devices SET customer_id = ?, model = ?, updated_at = ?, updated_on = ?, updated_by = ? WHERE id = ?',
+          [nextCustomerId, nextModel, now, now, actor, existing.id]
         );
-        return { ...existing, customer_id: nextCustomerId, model: nextModel, updated_at: now };
+        await recordSyncMutation(db, 'devices', existing.sync_id, 'upsert');
+        emitLocalMutation();
+        return { ...existing, customer_id: nextCustomerId, model: nextModel, updated_at: now, updated_on: now, updated_by: actor };
       }
       return existing;
     }
@@ -1108,10 +1407,13 @@ export async function findOrCreateDevice({
   }
 
   const finalModel = cleanModel || 'Device';
+  const syncId = generateSyncId();
+  const actor = getCurrentActor();
   const result = await db.runAsync(
     `INSERT INTO devices (
-      customer_id, imei, brand, model, device_type, serial_number, notes, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      customer_id, imei, brand, model, device_type, serial_number, notes, created_at, updated_at,
+      sync_id, created_on, created_by, updated_on, updated_by
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       customer_id || null,
       cleanImei,
@@ -1122,8 +1424,15 @@ export async function findOrCreateDevice({
       (notes || '').trim(),
       now,
       now,
+      syncId,
+      now,
+      actor,
+      now,
+      actor,
     ]
   );
+  await recordSyncMutation(db, 'devices', syncId, 'upsert');
+  emitLocalMutation();
 
   return {
     id: result.lastInsertRowId,
@@ -1136,6 +1445,11 @@ export async function findOrCreateDevice({
     notes: (notes || '').trim(),
     created_at: now,
     updated_at: now,
+    sync_id: syncId,
+    created_on: now,
+    created_by: actor,
+    updated_on: now,
+    updated_by: actor,
   };
 }
 
@@ -1237,13 +1551,15 @@ export async function addEnquiry(form) {
   }
 
   const now = new Date().toISOString();
+  const syncId = generateSyncId();
+  const actor = getCurrentActor();
   const db = await getDatabase();
   const result = await db.runAsync(
     `INSERT INTO enquiries (
       customer_id, device_id, customer_name, customer_phone, alt_phone,
       device_model, imei, notes, status, estimated_cost,
-      created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      created_at, updated_at, sync_id, created_on, created_by, updated_on, updated_by
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       resolvedCustomerId,
       resolvedDeviceId,
@@ -1257,8 +1573,15 @@ export async function addEnquiry(form) {
       parsedCost,
       now,
       now,
+      syncId,
+      now,
+      actor,
+      now,
+      actor,
     ]
   );
+  await recordSyncMutation(db, 'enquiries', syncId, 'upsert');
+  emitLocalMutation();
 
   return {
     id: result.lastInsertRowId,
@@ -1275,6 +1598,11 @@ export async function addEnquiry(form) {
     closed_at: null,
     created_at: now,
     updated_at: now,
+    sync_id: syncId,
+    created_on: now,
+    created_by: actor,
+    updated_on: now,
+    updated_by: actor,
   };
 }
 
@@ -1350,6 +1678,7 @@ export async function updateEnquiry(id, form) {
   ).replace(/[^0-9.]/g, '');
   const parsedCost = cleanCostStr && !isNaN(cleanCostStr) ? parseFloat(cleanCostStr) : 0;
   const updated_at = new Date().toISOString();
+  const actor = getCurrentActor();
 
   const db = await getDatabase();
   await db.runAsync(
@@ -1362,7 +1691,9 @@ export async function updateEnquiry(id, form) {
       notes = ?,
       status = ?,
       estimated_cost = ?,
-      updated_at = ?
+      updated_at = ?,
+      updated_on = ?,
+      updated_by = ?
     WHERE id = ?`,
     [
       cleanName,
@@ -1374,28 +1705,40 @@ export async function updateEnquiry(id, form) {
       (status || 'Open').trim(),
       parsedCost,
       updated_at,
+      updated_at,
+      actor,
       id,
     ]
   );
+  const updatedEnquiry = await getEnquiryById(id);
+  await recordSyncMutation(db, 'enquiries', updatedEnquiry?.sync_id, 'upsert');
+  emitLocalMutation();
 
-  return await getEnquiryById(id);
+  return updatedEnquiry;
 }
 
 export async function closeEnquiry(id) {
   if (!id) throw new Error('Enquiry ID is required');
   const db = await getDatabase();
   const now = new Date().toISOString();
+  const actor = getCurrentActor();
   await db.runAsync(
-    `UPDATE enquiries SET status = 'Closed', closed_at = COALESCE(closed_at, ?), updated_at = ? WHERE id = ?`,
-    [now, now, id]
+    `UPDATE enquiries SET status = 'Closed', closed_at = COALESCE(closed_at, ?), updated_at = ?, updated_on = ?, updated_by = ? WHERE id = ?`,
+    [now, now, now, actor, id]
   );
-  return await getEnquiryById(id);
+  const closedEnquiry = await getEnquiryById(id);
+  await recordSyncMutation(db, 'enquiries', closedEnquiry?.sync_id, 'upsert');
+  emitLocalMutation();
+  return closedEnquiry;
 }
 
 export async function deleteEnquiry(id) {
   if (!id) throw new Error('Enquiry ID is required');
   const db = await getDatabase();
+  const existing = await db.getFirstAsync('SELECT sync_id FROM enquiries WHERE id = ?', [id]);
   await db.runAsync('DELETE FROM enquiries WHERE id = ?', [id]);
+  await recordSyncMutation(db, 'enquiries', existing?.sync_id, 'delete');
+  emitLocalMutation();
   return true;
 }
 
@@ -1456,13 +1799,16 @@ export async function addRepair(form) {
       ? parseFloat(advance_paid)
       : 0;
   const created_at = new Date().toISOString();
+  const syncId = generateSyncId();
+  const actor = getCurrentActor();
 
   const db = await getDatabase();
   const result = await db.runAsync(
     `INSERT INTO repairs (
       customer_id, device_id, enquiry_id, device_model, imei, issue, status, delivery_date,
-      estimated_cost, advance_paid, notes, passcode, passcode_disabled, sim_returned, sd_returned, alt_phone, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      estimated_cost, advance_paid, notes, passcode, passcode_disabled, sim_returned, sd_returned, alt_phone, created_at, updated_at,
+      sync_id, created_on, created_by, updated_on, updated_by
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       customer_id,
       resolvedDeviceId,
@@ -1482,8 +1828,15 @@ export async function addRepair(form) {
       (alt_phone || '').trim(),
       created_at,
       created_at,
+      syncId,
+      created_at,
+      actor,
+      created_at,
+      actor,
     ]
   );
+  await recordSyncMutation(db, 'repairs', syncId, 'upsert');
+  emitLocalMutation();
 
   return {
     id: result.lastInsertRowId,
@@ -1505,6 +1858,11 @@ export async function addRepair(form) {
     alt_phone: (alt_phone || '').trim(),
     created_at,
     updated_at: created_at,
+    sync_id: syncId,
+    created_on: created_at,
+    created_by: actor,
+    updated_on: created_at,
+    updated_by: actor,
   };
 }
 
@@ -1557,13 +1915,15 @@ export async function updateRepair(id, form) {
       ? parseFloat(advance_paid)
       : 0;
   const updated_at = new Date().toISOString();
+  const actor = getCurrentActor();
 
   const db = await getDatabase();
   await db.runAsync(
     `UPDATE repairs SET
       device_model = ?, imei = ?, issue = ?, status = ?,
       delivery_date = ?, estimated_cost = ?, advance_paid = ?, notes = ?,
-      passcode = ?, passcode_disabled = ?, sim_returned = ?, sd_returned = ?, alt_phone = ?, updated_at = ?
+      passcode = ?, passcode_disabled = ?, sim_returned = ?, sd_returned = ?, alt_phone = ?, updated_at = ?,
+      updated_on = ?, updated_by = ?
      WHERE id = ?`,
     [
       (device_model || '').trim(),
@@ -1580,29 +1940,43 @@ export async function updateRepair(id, form) {
       sd_returned ? 1 : 0,
       (alt_phone || '').trim(),
       updated_at,
+      updated_at,
+      actor,
       id,
     ]
   );
+  const updatedRepair = await getRepairById(id);
+  await recordSyncMutation(db, 'repairs', updatedRepair?.sync_id, 'upsert');
+  emitLocalMutation();
 
-  return await getRepairById(id);
+  return updatedRepair;
 }
 
 export async function updateRepairStatus(id, newStatus) {
   if (!id) throw new Error('Repair ID is required');
   const db = await getDatabase();
   const updated_at = new Date().toISOString();
-  await db.runAsync('UPDATE repairs SET status = ?, updated_at = ? WHERE id = ?', [
+  const actor = getCurrentActor();
+  await db.runAsync('UPDATE repairs SET status = ?, updated_at = ?, updated_on = ?, updated_by = ? WHERE id = ?', [
     (newStatus || 'In Progress').trim(),
     updated_at,
+    updated_at,
+    actor,
     id,
   ]);
-  return await getRepairById(id);
+  const updatedRepair = await getRepairById(id);
+  await recordSyncMutation(db, 'repairs', updatedRepair?.sync_id, 'upsert');
+  emitLocalMutation();
+  return updatedRepair;
 }
 
 export async function deleteRepair(id) {
   if (!id) throw new Error('Repair ID is required');
   const db = await getDatabase();
+  const existing = await db.getFirstAsync('SELECT sync_id FROM repairs WHERE id = ?', [id]);
   await db.runAsync('DELETE FROM repairs WHERE id = ?', [id]);
+  await recordSyncMutation(db, 'repairs', existing?.sync_id, 'delete');
+  emitLocalMutation();
   return true;
 }
 
@@ -1736,7 +2110,9 @@ export async function convertEnquiryToRepair(enquiryId, form) {
 
   // 4. Mark source enquiry as Converted
   const closedAtTimestamp = new Date().toISOString();
+  const actor = getCurrentActor();
   const db = await getDatabase();
+  const existingEnquiry = await db.getFirstAsync('SELECT sync_id FROM enquiries WHERE id = ?', [enquiryId]);
   await db.runAsync(
     `UPDATE enquiries SET
       customer_id = ?,
@@ -1749,7 +2125,9 @@ export async function convertEnquiryToRepair(enquiryId, form) {
       status = 'Converted',
       estimated_cost = ?,
       closed_at = ?,
-      updated_at = ?
+      updated_at = ?,
+      updated_on = ?,
+      updated_by = ?
     WHERE id = ?`,
     [
       customer.id,
@@ -1762,9 +2140,13 @@ export async function convertEnquiryToRepair(enquiryId, form) {
       parsedCost,
       closedAtTimestamp,
       closedAtTimestamp,
+      closedAtTimestamp,
+      actor,
       enquiryId,
     ]
   );
+  await recordSyncMutation(db, 'enquiries', existingEnquiry?.sync_id, 'upsert');
+  emitLocalMutation();
 
   return {
     customer: await getCustomerById(customer.id),
@@ -1960,3 +2342,529 @@ export const PURPOSE_OPTIONS = [
   'Repair',
   'Purchase',
 ];
+
+
+// -------------------------------------------------------------
+// Multi-User Sync & Audit Helpers
+// -------------------------------------------------------------
+
+export const SYNC_TABLES_ORDER = [
+  'items',
+  'customers',
+  'devices',
+  'enquiries',
+  'repairs',
+  'sales',
+  'inventory_movements',
+];
+
+export async function getSyncMeta(key) {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync('SELECT value FROM sync_meta WHERE key = ?', [key]);
+  return row ? row.value : null;
+}
+
+export async function setSyncMeta(key, value) {
+  const db = await getDatabase();
+  await db.runAsync(
+    `INSERT INTO sync_meta (key, value) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    [key, value == null ? null : String(value)]
+  );
+}
+
+export async function getPendingSyncOutbox() {
+  const db = await getDatabase();
+  return await db.getAllAsync(
+    'SELECT id, table_name, sync_id, operation, created_at FROM sync_outbox ORDER BY id ASC'
+  );
+}
+
+export async function markSyncOutboxDone(ids = []) {
+  if (!Array.isArray(ids) || ids.length === 0) return;
+  const db = await getDatabase();
+  const placeholders = ids.map(() => '?').join(', ');
+  await db.runAsync(`DELETE FROM sync_outbox WHERE id IN (${placeholders})`, ids);
+}
+
+async function resolveSyncIdByLocalId(db, tableName, localId) {
+  if (!localId) return null;
+  const row = await db.getFirstAsync(`SELECT sync_id FROM ${tableName} WHERE id = ?`, [localId]);
+  return row?.sync_id || null;
+}
+
+async function resolveLocalIdBySyncId(db, tableName, syncId) {
+  if (!syncId) return null;
+  const row = await db.getFirstAsync(`SELECT id FROM ${tableName} WHERE sync_id = ?`, [syncId]);
+  return row?.id || null;
+}
+
+async function enrichRecordForSync(db, tableName, row) {
+  if (!row) return null;
+  const enriched = { ...row };
+  if (tableName === 'devices') {
+    enriched.customer_sync_id = await resolveSyncIdByLocalId(db, 'customers', row.customer_id);
+  } else if (tableName === 'enquiries') {
+    enriched.customer_sync_id = await resolveSyncIdByLocalId(db, 'customers', row.customer_id);
+    enriched.device_sync_id = await resolveSyncIdByLocalId(db, 'devices', row.device_id);
+  } else if (tableName === 'repairs') {
+    enriched.customer_sync_id = await resolveSyncIdByLocalId(db, 'customers', row.customer_id);
+    enriched.device_sync_id = await resolveSyncIdByLocalId(db, 'devices', row.device_id);
+    enriched.enquiry_sync_id = await resolveSyncIdByLocalId(db, 'enquiries', row.enquiry_id);
+  } else if (tableName === 'sales') {
+    enriched.item_sync_id = await resolveSyncIdByLocalId(db, 'items', row.item_id);
+    enriched.customer_sync_id = await resolveSyncIdByLocalId(db, 'customers', row.customer_id);
+    enriched.enquiry_sync_id = await resolveSyncIdByLocalId(db, 'enquiries', row.enquiry_id);
+  } else if (tableName === 'inventory_movements') {
+    enriched.item_sync_id = await resolveSyncIdByLocalId(db, 'items', row.item_id);
+  }
+  return enriched;
+}
+
+export async function getRecordForSync(tableName, syncId) {
+  if (!SYNC_TABLES_ORDER.includes(tableName) || !syncId) return null;
+  const db = await getDatabase();
+  const row = await db.getFirstAsync(`SELECT * FROM ${tableName} WHERE sync_id = ?`, [syncId]);
+  return enrichRecordForSync(db, tableName, row);
+}
+
+export async function getAllLocalRecordsForSync(tableName) {
+  if (!SYNC_TABLES_ORDER.includes(tableName)) return [];
+  const db = await getDatabase();
+  const rows = await db.getAllAsync(`SELECT * FROM ${tableName} ORDER BY id ASC`);
+  const results = [];
+  for (const row of rows) {
+    results.push(await enrichRecordForSync(db, tableName, row));
+  }
+  return results;
+}
+
+export async function clearShopLocalData() {
+  const db = await getDatabase();
+  syncWriteDepth += 1;
+  try {
+    await db.withTransactionAsync(async () => {
+      await db.runAsync('DELETE FROM sync_outbox;');
+      await db.runAsync('DELETE FROM inventory_movements;');
+      await db.runAsync('DELETE FROM sales;');
+      await db.runAsync('DELETE FROM repairs;');
+      await db.runAsync('DELETE FROM enquiries;');
+      await db.runAsync('DELETE FROM devices;');
+      await db.runAsync('DELETE FROM customers;');
+      await db.runAsync('DELETE FROM items;');
+    });
+  } finally {
+    syncWriteDepth = Math.max(0, syncWriteDepth - 1);
+  }
+}
+
+async function applyRemoteRow(db, tableName, doc) {
+  const syncId = doc?.sync_id;
+  if (!syncId) return;
+
+  if (doc.deleted === true) {
+    await db.runAsync(`DELETE FROM ${tableName} WHERE sync_id = ?`, [syncId]);
+    return;
+  }
+
+  const existing = await db.getFirstAsync(
+    `SELECT id, updated_on FROM ${tableName} WHERE sync_id = ?`,
+    [syncId]
+  );
+
+  // Skip if local copy is strictly newer than incoming remote snapshot
+  if (
+    existing?.updated_on &&
+    doc.updated_on &&
+    existing.updated_on > doc.updated_on
+  ) {
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const createdOn = doc.created_on || doc.created_at || doc.added_on || now;
+  const createdBy = doc.created_by || 'remote';
+  const updatedOn = doc.updated_on || doc.updated_at || createdOn;
+  const updatedBy = doc.updated_by || createdBy;
+
+  if (tableName === 'items') {
+    if (existing) {
+      await db.runAsync(
+        `UPDATE items SET
+          category = ?, name = ?, brand = ?, model = ?, part_type = ?,
+          quantity = ?, cost_price = ?, selling_price = ?, added_on = ?, notes = ?, imei = ?,
+          created_on = ?, created_by = ?, updated_on = ?, updated_by = ?
+         WHERE sync_id = ?`,
+        [
+          doc.category ?? null,
+          doc.name ?? 'Item',
+          doc.brand ?? '',
+          doc.model ?? '',
+          doc.part_type ?? '',
+          doc.quantity ?? 0,
+          doc.cost_price ?? 0,
+          doc.selling_price ?? 0,
+          doc.added_on ?? createdOn,
+          doc.notes ?? '',
+          doc.imei ?? '',
+          createdOn,
+          createdBy,
+          updatedOn,
+          updatedBy,
+          syncId,
+        ]
+      );
+    } else {
+      await db.runAsync(
+        `INSERT INTO items (
+          category, name, brand, model, part_type, quantity, cost_price, selling_price,
+          added_on, notes, imei, sync_id, created_on, created_by, updated_on, updated_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          doc.category ?? null,
+          doc.name ?? 'Item',
+          doc.brand ?? '',
+          doc.model ?? '',
+          doc.part_type ?? '',
+          doc.quantity ?? 0,
+          doc.cost_price ?? 0,
+          doc.selling_price ?? 0,
+          doc.added_on ?? createdOn,
+          doc.notes ?? '',
+          doc.imei ?? '',
+          syncId,
+          createdOn,
+          createdBy,
+          updatedOn,
+          updatedBy,
+        ]
+      );
+    }
+    return;
+  }
+
+  if (tableName === 'customers') {
+    if (existing) {
+      await db.runAsync(
+        `UPDATE customers SET
+          name = ?, phone = ?, alt_phone = ?, email = ?, address = ?, notes = ?,
+          created_at = ?, updated_at = ?, created_on = ?, created_by = ?, updated_on = ?, updated_by = ?
+         WHERE sync_id = ?`,
+        [
+          doc.name ?? '',
+          doc.phone ?? '',
+          doc.alt_phone ?? '',
+          doc.email ?? '',
+          doc.address ?? '',
+          doc.notes ?? '',
+          doc.created_at ?? createdOn,
+          doc.updated_at ?? updatedOn,
+          createdOn,
+          createdBy,
+          updatedOn,
+          updatedBy,
+          syncId,
+        ]
+      );
+    } else {
+      await db.runAsync(
+        `INSERT INTO customers (
+          name, phone, alt_phone, email, address, notes, created_at, updated_at,
+          sync_id, created_on, created_by, updated_on, updated_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          doc.name ?? '',
+          doc.phone ?? '',
+          doc.alt_phone ?? '',
+          doc.email ?? '',
+          doc.address ?? '',
+          doc.notes ?? '',
+          doc.created_at ?? createdOn,
+          doc.updated_at ?? updatedOn,
+          syncId,
+          createdOn,
+          createdBy,
+          updatedOn,
+          updatedBy,
+        ]
+      );
+    }
+    return;
+  }
+
+  if (tableName === 'devices') {
+    const customerId = await resolveLocalIdBySyncId(db, 'customers', doc.customer_sync_id);
+    if (existing) {
+      await db.runAsync(
+        `UPDATE devices SET
+          customer_id = ?, imei = ?, brand = ?, model = ?, device_type = ?, serial_number = ?, notes = ?,
+          created_at = ?, updated_at = ?, created_on = ?, created_by = ?, updated_on = ?, updated_by = ?
+         WHERE sync_id = ?`,
+        [
+          customerId,
+          doc.imei ?? '',
+          doc.brand ?? '',
+          doc.model ?? 'Device',
+          doc.device_type ?? '',
+          doc.serial_number ?? '',
+          doc.notes ?? '',
+          doc.created_at ?? createdOn,
+          doc.updated_at ?? updatedOn,
+          createdOn,
+          createdBy,
+          updatedOn,
+          updatedBy,
+          syncId,
+        ]
+      );
+    } else {
+      await db.runAsync(
+        `INSERT INTO devices (
+          customer_id, imei, brand, model, device_type, serial_number, notes, created_at, updated_at,
+          sync_id, created_on, created_by, updated_on, updated_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          customerId,
+          doc.imei ?? '',
+          doc.brand ?? '',
+          doc.model ?? 'Device',
+          doc.device_type ?? '',
+          doc.serial_number ?? '',
+          doc.notes ?? '',
+          doc.created_at ?? createdOn,
+          doc.updated_at ?? updatedOn,
+          syncId,
+          createdOn,
+          createdBy,
+          updatedOn,
+          updatedBy,
+        ]
+      );
+    }
+    return;
+  }
+
+  if (tableName === 'enquiries') {
+    const customerId = await resolveLocalIdBySyncId(db, 'customers', doc.customer_sync_id);
+    const deviceId = await resolveLocalIdBySyncId(db, 'devices', doc.device_sync_id);
+    if (existing) {
+      await db.runAsync(
+        `UPDATE enquiries SET
+          customer_id = ?, device_id = ?, customer_name = ?, customer_phone = ?, alt_phone = ?,
+          device_model = ?, imei = ?, notes = ?, status = ?, estimated_cost = ?, closed_at = ?,
+          created_at = ?, updated_at = ?, created_on = ?, created_by = ?, updated_on = ?, updated_by = ?
+         WHERE sync_id = ?`,
+        [
+          customerId,
+          deviceId,
+          doc.customer_name ?? '',
+          doc.customer_phone ?? '',
+          doc.alt_phone ?? '',
+          doc.device_model ?? '',
+          doc.imei ?? '',
+          doc.notes ?? '',
+          doc.status ?? 'Open',
+          doc.estimated_cost ?? 0,
+          doc.closed_at ?? null,
+          doc.created_at ?? createdOn,
+          doc.updated_at ?? updatedOn,
+          createdOn,
+          createdBy,
+          updatedOn,
+          updatedBy,
+          syncId,
+        ]
+      );
+    } else {
+      await db.runAsync(
+        `INSERT INTO enquiries (
+          customer_id, device_id, customer_name, customer_phone, alt_phone,
+          device_model, imei, notes, status, estimated_cost, closed_at,
+          created_at, updated_at, sync_id, created_on, created_by, updated_on, updated_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          customerId,
+          deviceId,
+          doc.customer_name ?? '',
+          doc.customer_phone ?? '',
+          doc.alt_phone ?? '',
+          doc.device_model ?? '',
+          doc.imei ?? '',
+          doc.notes ?? '',
+          doc.status ?? 'Open',
+          doc.estimated_cost ?? 0,
+          doc.closed_at ?? null,
+          doc.created_at ?? createdOn,
+          doc.updated_at ?? updatedOn,
+          syncId,
+          createdOn,
+          createdBy,
+          updatedOn,
+          updatedBy,
+        ]
+      );
+    }
+    return;
+  }
+
+  if (tableName === 'repairs') {
+    const customerId = await resolveLocalIdBySyncId(db, 'customers', doc.customer_sync_id);
+    if (!customerId) return; // Wait until parent customer is synced
+    const deviceId = await resolveLocalIdBySyncId(db, 'devices', doc.device_sync_id);
+    const enquiryId = await resolveLocalIdBySyncId(db, 'enquiries', doc.enquiry_sync_id);
+    if (existing) {
+      await db.runAsync(
+        `UPDATE repairs SET
+          customer_id = ?, device_id = ?, enquiry_id = ?, device_model = ?, imei = ?, issue = ?,
+          status = ?, delivery_date = ?, estimated_cost = ?, advance_paid = ?, notes = ?,
+          passcode = ?, passcode_disabled = ?, sim_returned = ?, sd_returned = ?, alt_phone = ?,
+          created_at = ?, updated_at = ?, created_on = ?, created_by = ?, updated_on = ?, updated_by = ?
+         WHERE sync_id = ?`,
+        [
+          customerId,
+          deviceId,
+          enquiryId,
+          doc.device_model ?? '',
+          doc.imei ?? '',
+          doc.issue ?? '',
+          doc.status ?? 'In Progress',
+          doc.delivery_date ?? '',
+          doc.estimated_cost ?? 0,
+          doc.advance_paid ?? 0,
+          doc.notes ?? '',
+          doc.passcode ?? '',
+          doc.passcode_disabled ?? 0,
+          doc.sim_returned !== undefined && doc.sim_returned !== null ? doc.sim_returned : 1,
+          doc.sd_returned ?? 0,
+          doc.alt_phone ?? '',
+          doc.created_at ?? createdOn,
+          doc.updated_at ?? updatedOn,
+          createdOn,
+          createdBy,
+          updatedOn,
+          updatedBy,
+          syncId,
+        ]
+      );
+    } else {
+      await db.runAsync(
+        `INSERT INTO repairs (
+          customer_id, device_id, enquiry_id, device_model, imei, issue, status, delivery_date,
+          estimated_cost, advance_paid, notes, passcode, passcode_disabled, sim_returned, sd_returned, alt_phone,
+          created_at, updated_at, sync_id, created_on, created_by, updated_on, updated_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          customerId,
+          deviceId,
+          enquiryId,
+          doc.device_model ?? '',
+          doc.imei ?? '',
+          doc.issue ?? '',
+          doc.status ?? 'In Progress',
+          doc.delivery_date ?? '',
+          doc.estimated_cost ?? 0,
+          doc.advance_paid ?? 0,
+          doc.notes ?? '',
+          doc.passcode ?? '',
+          doc.passcode_disabled ?? 0,
+          doc.sim_returned !== undefined && doc.sim_returned !== null ? doc.sim_returned : 1,
+          doc.sd_returned ?? 0,
+          doc.alt_phone ?? '',
+          doc.created_at ?? createdOn,
+          doc.updated_at ?? updatedOn,
+          syncId,
+          createdOn,
+          createdBy,
+          updatedOn,
+          updatedBy,
+        ]
+      );
+    }
+    return;
+  }
+
+  if (tableName === 'sales') {
+    const itemId = await resolveLocalIdBySyncId(db, 'items', doc.item_sync_id);
+    const customerId = await resolveLocalIdBySyncId(db, 'customers', doc.customer_sync_id);
+    const enquiryId = await resolveLocalIdBySyncId(db, 'enquiries', doc.enquiry_sync_id);
+    if (!existing) {
+      await db.runAsync(
+        `INSERT INTO sales (
+          item_id, customer_id, enquiry_id, item_name, category, quantity, cost_price, sold_price,
+          payment_mode, customer_name, customer_phone, notes, created_at,
+          sync_id, created_on, created_by, updated_on, updated_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          itemId,
+          customerId,
+          enquiryId,
+          doc.item_name ?? 'Item',
+          doc.category ?? null,
+          doc.quantity ?? 1,
+          doc.cost_price ?? 0,
+          doc.sold_price ?? 0,
+          doc.payment_mode ?? 'Cash',
+          doc.customer_name ?? '',
+          doc.customer_phone ?? '',
+          doc.notes ?? '',
+          doc.created_at ?? createdOn,
+          syncId,
+          createdOn,
+          createdBy,
+          updatedOn,
+          updatedBy,
+        ]
+      );
+    }
+    return;
+  }
+
+  if (tableName === 'inventory_movements') {
+    const itemId = await resolveLocalIdBySyncId(db, 'items', doc.item_sync_id);
+    if (!existing) {
+      await db.runAsync(
+        `INSERT INTO inventory_movements (
+          item_id, item_name, movement_type, quantity_delta, quantity_before, quantity_after,
+          source_type, source_id, created_at, sync_id, created_on, created_by, updated_on, updated_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          itemId,
+          doc.item_name ?? 'Item',
+          doc.movement_type ?? 'adjustment',
+          doc.quantity_delta ?? 0,
+          doc.quantity_before ?? null,
+          doc.quantity_after ?? null,
+          doc.source_type ?? null,
+          doc.source_id ?? null,
+          doc.created_at ?? createdOn,
+          syncId,
+          createdOn,
+          createdBy,
+          updatedOn,
+          updatedBy,
+        ]
+      );
+    }
+  }
+}
+
+export async function applyRemoteSyncBatch(changesByTable = {}) {
+  const db = await getDatabase();
+  let appliedCount = 0;
+  syncWriteDepth += 1;
+  try {
+    await db.withTransactionAsync(async () => {
+      for (const tableName of SYNC_TABLES_ORDER) {
+        const docs = changesByTable[tableName];
+        if (!Array.isArray(docs) || docs.length === 0) continue;
+        for (const doc of docs) {
+          await applyRemoteRow(db, tableName, doc);
+          appliedCount += 1;
+        }
+      }
+    });
+  } finally {
+    syncWriteDepth = Math.max(0, syncWriteDepth - 1);
+  }
+  return appliedCount;
+}

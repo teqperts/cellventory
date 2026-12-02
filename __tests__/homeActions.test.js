@@ -77,8 +77,8 @@ describe('Home Screen Daily Operations & Next Actions', () => {
       const res = await dbHelper.updateRepairStatus(7, 'Delivered');
 
       expect(mockRunAsync).toHaveBeenCalledWith(
-        'UPDATE repairs SET status = ?, updated_at = ? WHERE id = ?',
-        ['Delivered', expect.any(String), 7]
+        'UPDATE repairs SET status = ?, updated_at = ?, updated_on = ?, updated_by = ? WHERE id = ?',
+        ['Delivered', expect.any(String), expect.any(String), 'local', 7]
       );
       expect(res).toEqual(mockUpdated);
     });

@@ -76,6 +76,11 @@ describe('Database Helper Actions', () => {
           expect.any(String),
           'Good condition',
           '',
+          expect.any(String),
+          expect.any(String),
+          'local',
+          expect.any(String),
+          'local',
         ]
       );
       expect(result.id).toBe(42);
@@ -112,6 +117,11 @@ describe('Database Helper Actions', () => {
           expect.any(String),
           '',
           '',
+          expect.any(String),
+          expect.any(String),
+          'local',
+          expect.any(String),
+          'local',
         ]
       );
       expect(result.id).toBe(10);
@@ -201,11 +211,13 @@ describe('Database Helper Actions', () => {
           850,
           'Updated stock',
           '',
+          expect.any(String),
+          'local',
           5,
         ]
       );
       expect(mockGetFirstAsync).toHaveBeenCalledWith(
-        'SELECT id, name, quantity FROM items WHERE id = ?',
+        'SELECT id, name, quantity, sync_id FROM items WHERE id = ?',
         [5]
       );
       expect(mockRunAsync).toHaveBeenCalledWith(
@@ -261,8 +273,8 @@ describe('Database Helper Actions', () => {
       const result = await dbHelper.adjustItemQuantity(3, 1);
 
       expect(mockRunAsync).toHaveBeenCalledWith(
-        'UPDATE items SET quantity = MAX(0, quantity + ?) WHERE id = ?',
-        [1, 3]
+        'UPDATE items SET quantity = MAX(0, quantity + ?), updated_on = ?, updated_by = ? WHERE id = ?',
+        [1, expect.any(String), 'local', 3]
       );
       expect(result).toEqual(updatedItem);
       expect(mockRunAsync).toHaveBeenCalledWith(
@@ -281,8 +293,8 @@ describe('Database Helper Actions', () => {
       const result = await dbHelper.adjustItemQuantity(3, -1);
 
       expect(mockRunAsync).toHaveBeenCalledWith(
-        'UPDATE items SET quantity = MAX(0, quantity + ?) WHERE id = ?',
-        [-1, 3]
+        'UPDATE items SET quantity = MAX(0, quantity + ?), updated_on = ?, updated_by = ? WHERE id = ?',
+        [-1, expect.any(String), 'local', 3]
       );
       expect(result).toEqual(updatedItem);
     });

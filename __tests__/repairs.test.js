@@ -81,6 +81,7 @@ describe('Normalized Customer & Multi-Device Repair Architecture', () => {
       mockGetFirstAsync.mockResolvedValueOnce(null); // no existing device
       mockRunAsync
         .mockResolvedValueOnce({ lastInsertRowId: 11, changes: 1 }) // INSERT INTO devices
+        .mockResolvedValueOnce({ lastInsertRowId: 1, changes: 1 }) // INSERT INTO sync_outbox
         .mockResolvedValueOnce({ lastInsertRowId: 201, changes: 1 }); // INSERT INTO repairs
 
       const repair = await dbHelper.addRepair({
@@ -249,6 +250,7 @@ describe('Normalized Customer & Multi-Device Repair Architecture', () => {
       mockGetFirstAsync.mockResolvedValueOnce(null);
       mockRunAsync
         .mockResolvedValueOnce({ lastInsertRowId: 12, changes: 1 })
+        .mockResolvedValueOnce({ lastInsertRowId: 1, changes: 1 })
         .mockResolvedValueOnce({ lastInsertRowId: 501, changes: 1 });
 
       const repair = await dbHelper.addRepair({

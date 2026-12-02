@@ -7,8 +7,14 @@ import { auth } from '../config/firebase';
 const SHOP_NAME_KEY = '@cellventory_shop_name';
 
 export const ShopContext = createContext({
+  shopId: null,
   shopName: 'My Shop',
   userEmail: '',
+  userRole: 'owner',
+  isOwner: true,
+  syncStatus: 'idle',
+  lastSyncedAt: null,
+  triggerSyncNow: async () => {},
   updateShopName: async () => {},
   isProfileModalOpen: false,
   setIsProfileModalOpen: () => {},
@@ -46,7 +52,16 @@ export function formatDefaultShopName(email) {
   return words.join(' ');
 }
 
-export function ShopProvider({ children, registeredShopName }) {
+export function ShopProvider({
+  children,
+  registeredShopName,
+  shopId = null,
+  userRole = 'owner',
+  syncStatus = 'idle',
+  lastSyncedAt = null,
+  onSyncNow = null,
+  externalDataVersion = 0,
+}) {
   const [shopName, setShopName] = useState('My Shop');
   const [userEmail, setUserEmail] = useState('');
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
@@ -54,6 +69,19 @@ export function ShopProvider({ children, registeredShopName }) {
 
   const notifyDataRestored = () => {
     setDataVersion((prev) => prev + 1);
+  };
+
+  useEffect(() => {
+    if (externalDataVersion > 0) {
+      setDataVersion((prev) => prev + 1);
+    }
+  }, [externalDataVersion]);
+
+  const triggerSyncNow = async () => {
+    if (typeof onSyncNow === 'function') {
+      return await onSyncNow();
+    }
+    return { flushed: 0 };
   };
 
   useEffect(() => {
@@ -111,11 +139,19 @@ export function ShopProvider({ children, registeredShopName }) {
     console.warn('In-app shop name modification is disabled. Manage via Firebase account.');
   };
 
+  const resolvedRole = userRole === 'staff' ? 'staff' : 'owner';
+
   return (
     <ShopContext.Provider
       value={{
+        shopId,
         shopName,
         userEmail,
+        userRole: resolvedRole,
+        isOwner: resolvedRole === 'owner',
+        syncStatus,
+        lastSyncedAt,
+        triggerSyncNow,
         updateShopName,
         isProfileModalOpen,
         setIsProfileModalOpen,

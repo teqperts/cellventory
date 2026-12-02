@@ -76,7 +76,7 @@ async function deleteTrustRaw(key) {
 export async function recordVerifiedSession(
   uid,
   nowMs = Date.now(),
-  { deviceBindingVerified = false, registrationApproved = false } = {}
+  { deviceBindingVerified = false, registrationApproved = false, shopId = null, shopName = null, role = null } = {}
 ) {
   if (!uid) return null;
   const previousRecord = await getVerifiedSessionRecord(uid);
@@ -89,12 +89,18 @@ export async function recordVerifiedSession(
   const clockMovedBackwards =
     previousLastSeenAt !== null &&
     nowMs + CLOCK_SKEW_TOLERANCE_MS < previousLastSeenAt;
+  const resolvedShopId = shopId || previousRecord?.shopId || null;
+  const resolvedShopName = shopName || previousRecord?.shopName || null;
+  const resolvedRole = role || previousRecord?.role || null;
   const payload = {
     uid,
     lastVerifiedAt: clockMovedBackwards ? previousRecord.lastVerifiedAt : nowMs,
     lastSeenAt: Math.max(nowMs, previousLastSeenAt ?? nowMs),
     deviceBindingVerified,
     registrationApproved,
+    ...(resolvedShopId ? { shopId: resolvedShopId } : {}),
+    ...(resolvedShopName ? { shopName: resolvedShopName } : {}),
+    ...(resolvedRole ? { role: resolvedRole } : {}),
   };
   await writeTrustRaw(getTrustStorageKey(uid), JSON.stringify(payload)).catch((e) => {
     console.warn('Failed to store verified session timestamp:', e?.message || e);
@@ -161,6 +167,7 @@ export async function evaluateOfflineGrace(uid, nowMs = Date.now()) {
   // Advance monotonic lastSeenAt watermark
   if (nowMs > lastSeenAt) {
     const updated = {
+      ...record,
       uid,
       lastVerifiedAt,
       lastSeenAt: nowMs,
@@ -186,7 +193,7 @@ let activeVerificationPromise = null;
  */
 export async function verifyActiveSession(
   authInstance = auth,
-  { onRevoked, nowMs, forceDeviceCheck = false, registrationApproved = false } = {}
+  { onRevoked, nowMs, forceDeviceCheck = false, registrationApproved = false, shopId = null, shopName = null, role = null } = {}
 ) {
   const currentUser = authInstance?.currentUser;
   if (!currentUser) {
@@ -224,6 +231,9 @@ export async function verifyActiveSession(
       await recordVerifiedSession(currentUser.uid, checkTimeMs, {
         deviceBindingVerified: true,
         registrationApproved: true,
+        shopId,
+        shopName,
+        role,
       });
       return { status: 'valid', lastVerifiedAt: checkTimeMs };
     } catch (err) {

@@ -10,7 +10,7 @@ import { auth } from './config/firebase';
 import { colors } from './constants/theme';
 import { AppUpdateProvider } from './context/AppUpdateContext';
 import { ShopProvider } from './context/ShopContext';
-import { getDatabase } from './database/Helper';
+import { getDatabase, setCurrentActor } from './database/Helper';
 import TabNavigator from './navigation/TabNavigator';
 import AccessRequestScreen from './screens/AccessRequestScreen';
 import CustomerDetailsScreen from './screens/CustomerDetailsScreen';
@@ -27,10 +27,9 @@ import {
   checkAndRunHourlyAutoBackup,
   DEFAULT_AUTO_BACKUP_CHECK_INTERVAL_MS,
 } from './services/BackupService';
-import {
-  getRegistrationRequestStatus,
-  isGoogleAuthUser,
-} from './services/RegistrationService';
+import { isGoogleAuthUser } from './services/RegistrationService';
+import { resolveUserShopAccess } from './services/ShopMembershipService';
+import { startShopSync, stopShopSync, syncNow } from './services/SyncService';
 
 const Stack = createNativeStackNavigator();
 
@@ -77,18 +76,26 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [gate, setGate] = useState({ status: 'signed-out' });
   const [loaded, setLoaded] = useState(false);
+  const [syncState, setSyncState] = useState({ status: 'idle', lastSyncedAt: null });
+  const [remoteDataVersion, setRemoteDataVersion] = useState(0);
   const activeUidRef = useRef(null);
   const authStateVersionRef = useRef(0);
 
-  const runSessionVerification = useCallback((forceDeviceCheck = false) => {
-    return verifyActiveSession(auth, {
-      onRevoked: (code) => {
-        Alert.alert('Session Ended', getRevocationAlertMessage(code));
-      },
-      forceDeviceCheck,
-      registrationApproved: true,
-    });
-  }, []);
+  const runSessionVerification = useCallback(
+    (forceDeviceCheck = false, shopMeta = {}) => {
+      return verifyActiveSession(auth, {
+        onRevoked: (code) => {
+          Alert.alert('Session Ended', getRevocationAlertMessage(code));
+        },
+        forceDeviceCheck,
+        registrationApproved: true,
+        shopId: shopMeta.shopId || gate.shopId || null,
+        shopName: shopMeta.shopName || gate.shopName || null,
+        role: shopMeta.role || gate.role || null,
+      });
+    },
+    [gate.shopId, gate.shopName, gate.role]
+  );
 
   const refreshAuthGate = useCallback(async (firebaseUser = auth.currentUser) => {
     if (!firebaseUser) return false;
@@ -96,6 +103,8 @@ export default function App() {
     activeUidRef.current = firebaseUser.uid;
 
     if (!isGoogleAuthUser(firebaseUser)) {
+      stopShopSync();
+      setCurrentActor('local');
       setUser(null);
       setGate({ status: 'signed-out' });
       setLoaded(true);
@@ -106,29 +115,52 @@ export default function App() {
     }
 
     try {
-      const registration = await getRegistrationRequestStatus(firebaseUser);
+      const access = await resolveUserShopAccess(firebaseUser);
       if (currentVersion !== authStateVersionRef.current) return false;
 
-      if (registration.status !== 'approved') {
+      if (access.status !== 'approved') {
+        stopShopSync();
+        setCurrentActor('local');
         setUser(null);
-        setGate({ ...registration, user: firebaseUser });
+        setGate({ ...access, user: firebaseUser });
         setLoaded(true);
         return false;
       }
 
-      const verification = await runSessionVerification(true);
+      const verification = await runSessionVerification(true, {
+        shopId: access.shopId,
+        shopName: access.shopName,
+        role: access.role,
+      });
       if (currentVersion !== authStateVersionRef.current) return false;
 
       const sessionAllowed =
         auth.currentUser?.uid === firebaseUser.uid &&
         ['valid', 'offline-grace'].includes(verification.status);
+
+      if (sessionAllowed) {
+        setCurrentActor(firebaseUser.email || firebaseUser.uid);
+        startShopSync({
+          shopId: access.shopId,
+          onRemoteUpdate: () => setRemoteDataVersion((prev) => prev + 1),
+          onStatusChange: (next) =>
+            setSyncState({ status: next.status, lastSyncedAt: next.lastSyncedAt }),
+        }).catch((err) => console.warn('Shop sync start warning:', err?.message || err));
+      } else {
+        stopShopSync();
+        setCurrentActor('local');
+      }
+
       setUser(sessionAllowed ? firebaseUser : null);
       setGate(
         sessionAllowed
           ? {
               status: 'approved',
               user: firebaseUser,
-              request: registration.request,
+              shopId: access.shopId,
+              shopName: access.shopName,
+              role: access.role,
+              request: access.request,
             }
           : {
               status: 'error',
@@ -139,13 +171,14 @@ export default function App() {
       setLoaded(true);
 
       if (sessionAllowed && verification.status === 'valid') {
-        checkAndRunHourlyAutoBackup().catch((error) =>
+        checkAndRunHourlyAutoBackup(access.shopId).catch((error) =>
           console.warn('Auto backup check error:', error?.message || error)
         );
       }
       return sessionAllowed;
     } catch (error) {
       if (currentVersion !== authStateVersionRef.current) return false;
+      stopShopSync();
       setUser(null);
       setGate({
         status: 'error',
@@ -177,6 +210,9 @@ export default function App() {
       }
 
       authStateVersionRef.current += 1;
+      stopShopSync();
+      setCurrentActor('local');
+      setSyncState({ status: 'idle', lastSyncedAt: null });
       setUser(null);
       setGate({ status: 'signed-out' });
       setLoaded(true);
@@ -268,7 +304,7 @@ export default function App() {
         onSignOut={handleSignOut}
       />
     );
-  } else if (['pending', 'rejected', 'error'].includes(gate.status)) {
+  } else if (['pending', 'rejected', 'revoked', 'error'].includes(gate.status)) {
     content = (
       <RegistrationStatusScreen
         email={gate.user?.email}
@@ -282,7 +318,15 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <ShopProvider registeredShopName={gate.request?.shopName}>
+      <ShopProvider
+        registeredShopName={gate.shopName || gate.request?.shopName}
+        shopId={gate.shopId}
+        userRole={gate.role}
+        syncStatus={syncState.status}
+        lastSyncedAt={syncState.lastSyncedAt}
+        onSyncNow={syncNow}
+        externalDataVersion={remoteDataVersion}
+      >
         <AppUpdateProvider>{content}</AppUpdateProvider>
       </ShopProvider>
     </SafeAreaProvider>

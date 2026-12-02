@@ -382,6 +382,11 @@ describe('BackupService', () => {
           'restock',
           null,
           '2026-11-28T10:00:00.000Z',
+          null,
+          '2026-11-28T10:00:00.000Z',
+          'restore',
+          '2026-11-28T10:00:00.000Z',
+          'restore',
         ]
       );
       expect(result.restored_movements).toBe(1);

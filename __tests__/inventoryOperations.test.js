@@ -27,6 +27,7 @@ describe('Inventory & Sales Helper Actions', () => {
     it('records a sale and decrements item stock', async () => {
       mockRunAsync
         .mockResolvedValueOnce({ lastInsertRowId: 2, changes: 1 }) // insert into customers
+        .mockResolvedValueOnce({ lastInsertRowId: 1, changes: 1 }) // insert into sync_outbox (customers)
         .mockResolvedValueOnce({ lastInsertRowId: 10, changes: 1 }) // insert into sales
         .mockResolvedValueOnce({ changes: 1 }); // update items decrement
       mockGetFirstAsync
@@ -53,8 +54,8 @@ describe('Inventory & Sales Helper Actions', () => {
         expect.arrayContaining([5, 'AirPods Pro', 'Accessory', 1, 1500, 2200, 'UPI', 'Amit Kumar', '9876543210'])
       );
       expect(mockRunAsync).toHaveBeenCalledWith(
-        expect.stringContaining('UPDATE items SET quantity = quantity - ? WHERE id = ?'),
-        [1, 5]
+        expect.stringContaining('UPDATE items SET quantity = quantity - ?'),
+        [1, expect.any(String), 'local', 5]
       );
       expect(mockRunAsync).toHaveBeenCalledWith(
         expect.stringContaining('INSERT INTO inventory_movements'),
@@ -67,10 +68,12 @@ describe('Inventory & Sales Helper Actions', () => {
 
     it('links a purchase sale and promotes its source enquiry in the same transaction', async () => {
       mockRunAsync
-        .mockResolvedValueOnce({ lastInsertRowId: 11, changes: 1 })
-        .mockResolvedValueOnce({ changes: 1 })
-        .mockResolvedValueOnce({ changes: 1 })
-        .mockResolvedValueOnce({ changes: 1 });
+        .mockResolvedValueOnce({ lastInsertRowId: 11, changes: 1 }) // INSERT INTO sales
+        .mockResolvedValueOnce({ lastInsertRowId: 1, changes: 1 }) // INSERT INTO sync_outbox (sales)
+        .mockResolvedValueOnce({ changes: 1 }) // UPDATE items
+        .mockResolvedValueOnce({ lastInsertRowId: 1, changes: 1 }) // INSERT INTO inventory_movements
+        .mockResolvedValueOnce({ lastInsertRowId: 1, changes: 1 }) // INSERT INTO sync_outbox (movements)
+        .mockResolvedValueOnce({ changes: 1 }); // UPDATE enquiries
       mockGetFirstAsync
         .mockResolvedValueOnce({
           id: 12,
@@ -174,8 +177,8 @@ describe('Inventory & Sales Helper Actions', () => {
       const updated = await dbHelper.restockItem(8, 5);
 
       expect(mockRunAsync).toHaveBeenCalledWith(
-        expect.stringContaining('UPDATE items SET quantity = quantity + ? WHERE id = ?'),
-        [5, 8]
+        expect.stringContaining('UPDATE items SET quantity = quantity + ?'),
+        [5, expect.any(String), 'local', 8]
       );
       expect(updated.quantity).toBe(15);
       expect(mockRunAsync).toHaveBeenCalledWith(
@@ -193,8 +196,8 @@ describe('Inventory & Sales Helper Actions', () => {
       const updated = await dbHelper.restockItem(8, 10, 450);
 
       expect(mockRunAsync).toHaveBeenCalledWith(
-        expect.stringContaining('UPDATE items SET quantity = quantity + ?, cost_price = ? WHERE id = ?'),
-        [10, 450, 8]
+        expect.stringContaining('UPDATE items SET quantity = quantity + ?, cost_price = ?'),
+        [10, 450, expect.any(String), 'local', 8]
       );
       expect(updated.cost_price).toBe(450);
     });

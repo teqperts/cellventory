@@ -23,6 +23,11 @@ const STATUS_CONTENT = {
     title: 'Request not approved',
     description: 'Your request was not approved. Contact the app administrator for help.',
   },
+  revoked: {
+    icon: 'slash',
+    title: 'Shop access revoked',
+    description: 'Your access to this shop has been removed by the shop owner. Contact your shop owner if this is unexpected.',
+  },
   error: {
     icon: 'wifi-off',
     title: 'Could not verify access',

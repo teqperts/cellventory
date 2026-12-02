@@ -27,13 +27,27 @@ import {
   restoreDatabaseSnapshot,
   uploadBackupToCloud,
 } from '../services/BackupService';
+import TeamManagementModal from './TeamManagementModal';
 
 export default function ShopProfileModal() {
-  const { shopName, userEmail, isProfileModalOpen, setIsProfileModalOpen, notifyDataRestored } = useShop();
+  const {
+    shopId,
+    shopName,
+    userEmail,
+    userRole,
+    isOwner,
+    syncStatus,
+    triggerSyncNow,
+    isProfileModalOpen,
+    setIsProfileModalOpen,
+    notifyDataRestored,
+  } = useShop();
   const { checkingForUpdate, checkForAppUpdates } = useAppUpdate();
   const [backupMeta, setBackupMeta] = useState(null);
   const [backingUp, setBackingUp] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [teamModalOpen, setTeamModalOpen] = useState(false);
 
   const closeModal = () => setIsProfileModalOpen(false);
 
@@ -43,22 +57,22 @@ export default function ShopProfileModal() {
 
   useEffect(() => {
     if (isProfileModalOpen) {
-      getLocalBackupMeta().then(setBackupMeta).catch(() => {});
+      getLocalBackupMeta(shopId).then(setBackupMeta).catch(() => {});
     }
-  }, [isProfileModalOpen]);
+  }, [isProfileModalOpen, shopId]);
 
   const handleBackupNow = async () => {
     setBackingUp(true);
     try {
       const snapshot = await createDatabaseSnapshot();
-      const meta = await uploadBackupToCloud(snapshot);
+      const meta = await uploadBackupToCloud(snapshot, shopId);
       setBackupMeta(meta);
       Alert.alert(
         '☁️ Backup Successful',
         `Secured to cloud:\n• ${snapshot.stats.items_count} items\n• ${snapshot.stats.customers_count} customers\n• ${snapshot.stats.devices_count ?? 0} devices\n• ${snapshot.stats.enquiries_count ?? 0} enquiries\n• ${snapshot.stats.repairs_count} repairs\n• ${snapshot.stats.sales_count} sales\n• ${snapshot.stats.inventory_movements_count} stock movements`
       );
     } catch (err) {
-      const failedMeta = await recordBackupFailure(err);
+      const failedMeta = await recordBackupFailure(err, shopId);
       if (failedMeta) setBackupMeta(failedMeta);
       Alert.alert('❌ Backup Error', err.message || 'Failed to upload backup to cloud.');
     } finally {
@@ -67,6 +81,7 @@ export default function ShopProfileModal() {
   };
 
   const handleRestoreFromCloud = () => {
+    if (!isOwner) return;
     Alert.alert(
       '📥 Restore from Cloud',
       'Restoring will replace the current local database with the latest cloud backup. Make sure you want to restore this store snapshot.',
@@ -78,9 +93,9 @@ export default function ShopProfileModal() {
           onPress: async () => {
             setRestoring(true);
             try {
-              const snapshot = await downloadLatestBackup();
+              const snapshot = await downloadLatestBackup(shopId);
               const result = await restoreDatabaseSnapshot(snapshot);
-              const restoredMeta = await recordRestoredBackupMeta(snapshot);
+              const restoredMeta = await recordRestoredBackupMeta(snapshot, shopId);
               if (restoredMeta) setBackupMeta(restoredMeta);
               if (typeof notifyDataRestored === 'function') {
                 notifyDataRestored();
@@ -99,6 +114,15 @@ export default function ShopProfileModal() {
         },
       ]
     );
+  };
+
+  const handleSyncNow = async () => {
+    setSyncing(true);
+    try {
+      await triggerSyncNow();
+    } finally {
+      setSyncing(false);
+    }
   };
 
   const handleCopyOfflineBackup = async () => {
@@ -218,13 +242,32 @@ export default function ShopProfileModal() {
                         </Text>
                         <View style={styles.verifiedBadge}>
                           <Feather name="check-circle" size={10} color="#059669" style={{ marginRight: 3 }} />
-                          <Text style={styles.verifiedBadgeText}>Verified</Text>
+                          <Text style={styles.verifiedBadgeText}>
+                            {userRole === 'staff' ? 'Staff' : 'Owner'}
+                          </Text>
                         </View>
                       </View>
                       <View style={styles.accountInlineRow}>
                         <Feather name="user" size={12} color={colors.textMuted} style={{ marginRight: 5 }} />
                         <Text style={styles.accountEmail} numberOfLines={1}>
                           {userEmail || 'Active Store Account'}
+                        </Text>
+                      </View>
+                      <View style={styles.accountInlineRow}>
+                        <Feather
+                          name={syncStatus === 'offline' ? 'wifi-off' : 'refresh-cw'}
+                          size={11}
+                          color={colors.textMuted}
+                          style={{ marginRight: 5 }}
+                        />
+                        <Text style={styles.accountEmail} numberOfLines={1}>
+                          {syncStatus === 'syncing'
+                            ? 'Syncing shop data...'
+                            : syncStatus === 'offline'
+                              ? 'Offline mode (changes queued)'
+                              : syncStatus === 'error'
+                                ? 'Sync paused (will retry)'
+                                : 'Live shop sync active'}
                         </Text>
                       </View>
                     </View>
@@ -293,21 +336,23 @@ export default function ShopProfileModal() {
                       )}
                     </TouchableOpacity>
 
-                    <TouchableOpacity
-                      style={[styles.restoreBtn, restoring && styles.btnDisabled]}
-                      onPress={handleRestoreFromCloud}
-                      disabled={backingUp || restoring}
-                      activeOpacity={0.8}
-                    >
-                      {restoring ? (
-                        <ActivityIndicator size="small" color={colors.primary} />
-                      ) : (
-                        <>
-                          <Feather name="download-cloud" size={14} color={colors.primary} style={{ marginRight: 6 }} />
-                          <Text style={styles.restoreBtnText}>Restore</Text>
-                        </>
-                      )}
-                    </TouchableOpacity>
+                    {isOwner && (
+                      <TouchableOpacity
+                        style={[styles.restoreBtn, restoring && styles.btnDisabled]}
+                        onPress={handleRestoreFromCloud}
+                        disabled={backingUp || restoring}
+                        activeOpacity={0.8}
+                      >
+                        {restoring ? (
+                          <ActivityIndicator size="small" color={colors.primary} />
+                        ) : (
+                          <>
+                            <Feather name="download-cloud" size={14} color={colors.primary} style={{ marginRight: 6 }} />
+                            <Text style={styles.restoreBtnText}>Restore</Text>
+                          </>
+                        )}
+                      </TouchableOpacity>
+                    )}
                   </View>
 
                   {/* Copy JSON Offline Option */}
@@ -324,6 +369,50 @@ export default function ShopProfileModal() {
                 {/* Grouped Account & App Settings Card */}
                 <Text style={styles.sectionLabel}>ACCOUNT & APP</Text>
                 <View style={styles.settingsGroupCard}>
+                  {/* Manage Shop Team (Owner Only) */}
+                  {isOwner && (
+                    <>
+                      <TouchableOpacity
+                        style={styles.settingRow}
+                        onPress={() => setTeamModalOpen(true)}
+                        activeOpacity={0.7}
+                      >
+                        <View style={[styles.settingIconBox, styles.updateIconBox]}>
+                          <Feather name="users" size={15} color={colors.primary} />
+                        </View>
+                        <View style={styles.settingTextCol}>
+                          <Text style={styles.settingTitle}>Manage Shop Team</Text>
+                          <Text style={styles.settingSub}>Add or remove staff by Google email</Text>
+                        </View>
+                        <Feather name="chevron-right" size={16} color={colors.textMuted} />
+                      </TouchableOpacity>
+                      <View style={styles.rowDivider} />
+                    </>
+                  )}
+
+                  {/* Sync Shop Data Now */}
+                  <TouchableOpacity
+                    style={styles.settingRow}
+                    onPress={handleSyncNow}
+                    disabled={syncing}
+                    activeOpacity={0.7}
+                  >
+                    <View style={[styles.settingIconBox, styles.updateIconBox]}>
+                      <Feather name="cloud" size={15} color={colors.primary} />
+                    </View>
+                    <View style={styles.settingTextCol}>
+                      <Text style={styles.settingTitle}>Sync Shop Data Now</Text>
+                      <Text style={styles.settingSub}>Push pending changes across team devices</Text>
+                    </View>
+                    {syncing ? (
+                      <ActivityIndicator size="small" color={colors.primary} />
+                    ) : (
+                      <Feather name="chevron-right" size={16} color={colors.textMuted} />
+                    )}
+                  </TouchableOpacity>
+
+                  <View style={styles.rowDivider} />
+
                   {/* Check for App Updates */}
                   <TouchableOpacity
                     style={styles.settingRow}
@@ -394,6 +483,10 @@ export default function ShopProfileModal() {
           </TouchableWithoutFeedback>
         </View>
       </TouchableWithoutFeedback>
+      <TeamManagementModal
+        visible={teamModalOpen}
+        onClose={() => setTeamModalOpen(false)}
+      />
     </Modal>
   );
 }

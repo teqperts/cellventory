@@ -65,6 +65,7 @@ describe('Customer Management Business Logic & Database', () => {
       mockGetFirstAsync.mockResolvedValueOnce(null); // findOrCreateDevice lookup
       mockRunAsync
         .mockResolvedValueOnce({ lastInsertRowId: 3, changes: 1 }) // INSERT INTO devices
+        .mockResolvedValueOnce({ lastInsertRowId: 1, changes: 1 }) // INSERT INTO sync_outbox
         .mockResolvedValueOnce({ lastInsertRowId: 15, changes: 1 }); // INSERT INTO enquiries
 
       const result = await dbHelper.addEnquiry({
@@ -225,6 +226,7 @@ describe('Customer Management Business Logic & Database', () => {
         .mockResolvedValueOnce(null) // findOrCreateCustomer lookup
         .mockResolvedValueOnce(null) // findOrCreateDevice imei lookup
         .mockResolvedValueOnce(null) // findOrCreateDevice customer+model lookup
+        .mockResolvedValueOnce({ sync_id: 'enq-15' }) // existingEnquiry sync_id lookup
         .mockResolvedValueOnce({
           id: 101,
           name: 'Walk-in Customer',
