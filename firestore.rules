@@ -145,7 +145,8 @@ service cloud.firestore {
     }
 
     match /shops/{shopId} {
-      allow read: if isGoogleUser() && hasActiveMembership(shopId);
+      allow read: if isGoogleUser()
+        && (request.auth.uid == shopId || hasActiveMembership(shopId));
       allow create: if isVerifiedGoogleUser()
         && request.auth.uid == shopId
         && exists(/databases/$(database)/documents/registrationRequests/$(shopId))
