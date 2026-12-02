@@ -1957,13 +1957,22 @@ export async function updateRepairStatus(id, newStatus) {
   const db = await getDatabase();
   const updated_at = new Date().toISOString();
   const actor = getCurrentActor();
-  await db.runAsync('UPDATE repairs SET status = ?, updated_at = ?, updated_on = ?, updated_by = ? WHERE id = ?', [
-    (newStatus || 'In Progress').trim(),
-    updated_at,
-    updated_at,
-    actor,
-    id,
-  ]);
+  const normalizedStatus = (newStatus || 'In Progress').trim();
+
+  if (normalizedStatus === 'Delivered') {
+    await db.runAsync(
+      'UPDATE repairs SET status = ?, advance_paid = MAX(COALESCE(estimated_cost, 0), COALESCE(advance_paid, 0)), updated_at = ?, updated_on = ?, updated_by = ? WHERE id = ?',
+      [normalizedStatus, updated_at, updated_at, actor, id]
+    );
+  } else {
+    await db.runAsync('UPDATE repairs SET status = ?, updated_at = ?, updated_on = ?, updated_by = ? WHERE id = ?', [
+      normalizedStatus,
+      updated_at,
+      updated_at,
+      actor,
+      id,
+    ]);
+  }
   const updatedRepair = await getRepairById(id);
   await recordSyncMutation(db, 'repairs', updatedRepair?.sync_id, 'upsert');
   emitLocalMutation();
@@ -2007,10 +2016,12 @@ export async function getCustomerWithRepairs(customerId) {
 
   for (const r of repairs) {
     const est = parseFloat(r.estimated_cost) || 0;
-    const adv = parseFloat(r.advance_paid) || 0;
+    const rawAdv = parseFloat(r.advance_paid) || 0;
+    const isDelivered = r.status === 'Delivered';
+    const adv = isDelivered ? Math.max(est, rawAdv) : rawAdv;
     totalEstimated += est;
     totalAdvance += adv;
-    if (r.status !== 'Delivered') {
+    if (!isDelivered) {
       activeRepairsCount++;
     }
   }

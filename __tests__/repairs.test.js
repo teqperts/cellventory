@@ -172,7 +172,7 @@ describe('Normalized Customer & Multi-Device Repair Architecture', () => {
           device_model: 'Redmi Note 10',
           status: 'Delivered',
           estimated_cost: 1500,
-          advance_paid: 1500,
+          advance_paid: 500,
         },
       ];
 
@@ -188,8 +188,8 @@ describe('Normalized Customer & Multi-Device Repair Architecture', () => {
       expect(result.name).toBe('Sunil Kumar');
       expect(result.repairs).toHaveLength(3);
       expect(result.stats.totalEstimated).toBe(6500);
-      expect(result.stats.totalAdvance).toBe(3000);
-      expect(result.stats.totalBalanceDue).toBe(3500); // 6500 - 3000
+      expect(result.stats.totalAdvance).toBe(3000); // 1000 + 500 + 1500 (settled on delivered)
+      expect(result.stats.totalBalanceDue).toBe(3500); // 6500 - 3000 (delivered repair has 0 due)
       expect(result.stats.activeRepairsCount).toBe(2); // 2 in progress / ready, 1 delivered
       expect(result.stats.totalDevicesCount).toBe(3);
     });

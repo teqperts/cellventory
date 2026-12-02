@@ -150,9 +150,18 @@ export default function JobsScreen() {
 
         {item.estimated_cost > 0 || item.advance_paid > 0 ? (
           <View style={styles.balanceRow}>
-            <Text style={styles.balanceLabel}>Job balance</Text>
-            <Text style={[styles.balanceValue, item.balanceDue > 0 && styles.balanceDue]}>
-              ₹{item.balanceDue}
+            <Text style={styles.balanceLabel}>
+              {item.isDelivered ? 'Received payment' : 'Job balance'}
+            </Text>
+            <Text
+              style={[
+                styles.balanceValue,
+                item.isDelivered
+                  ? { color: colors.inStock }
+                  : item.balanceDue > 0 && styles.balanceDue,
+              ]}
+            >
+              ₹{item.isDelivered ? item.receivedAmount : item.balanceDue}
             </Text>
           </View>
         ) : null}

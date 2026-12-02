@@ -25,7 +25,6 @@ import { useShop } from '../context/ShopContext';
 import {
   getAllCustomers,
   getAllRepairs,
-  updateRepairStatus,
 } from '../database/Helper';
 import { formatIMEI } from '../utils/imei';
 
@@ -107,7 +106,8 @@ export default function CustomersScreen() {
           const isDelivered = r.status === 'Delivered';
           const isReady = r.status === 'Ready for Delivery';
           const est = parseFloat(r.estimated_cost) || 0;
-          const adv = parseFloat(r.advance_paid) || 0;
+          const rawAdv = parseFloat(r.advance_paid) || 0;
+          const adv = isDelivered ? Math.max(est, rawAdv) : rawAdv;
           totalEst += est;
           totalAdv += adv;
 
@@ -123,11 +123,13 @@ export default function CustomersScreen() {
         // Fallback to customer table legacy fields if no repairs exist in repairs table
         if (custRepairs.length === 0 && (c.device_model || c.imei || c.notes)) {
           const est = parseFloat(c.estimated_cost) || 0;
-          const adv = parseFloat(c.advance_paid) || 0;
+          const rawAdv = parseFloat(c.advance_paid) || 0;
+          const isLegacyDelivered = c.status === 'Delivered';
+          const adv = isLegacyDelivered ? Math.max(est, rawAdv) : rawAdv;
           if (!isInquiry) {
             totalEst = est;
             totalAdv = adv;
-            if (c.status !== 'Delivered') {
+            if (!isLegacyDelivered) {
               const legacyItem = {
                 id: c.id,
                 device_model: c.device_model || 'Device',
@@ -317,30 +319,11 @@ export default function CustomersScreen() {
     });
   };
 
-  const handleQuickDeliver = (customer) => {
-    const repair = customer.primaryRepair;
-    if (!repair) return;
-
-    Alert.alert(
-      'Deliver Device',
-      `Mark ${repair.device_model} as Delivered for ${customer.name}?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Deliver & Settle',
-          style: 'default',
-          onPress: async () => {
-            try {
-              await updateRepairStatus(repair.id, 'Delivered');
-              loadData();
-              Alert.alert('✅ Done', `${repair.device_model} marked as Delivered.`);
-            } catch (e) {
-              Alert.alert('Error', 'Failed to update repair status.');
-            }
-          },
-        },
-      ]
-    );
+  const handleOpenRepairView = (customer) => {
+    navigation.navigate('CustomerDetailsScreen', {
+      customer,
+      repairId: customer.primaryRepair?.id,
+    });
   };
 
   const handleScanCode = (scannedCode) => {
@@ -352,7 +335,7 @@ export default function CustomersScreen() {
 
   // Render a Single Clean Customer Card
   const renderCustomerCard = ({ item }) => {
-    const isDeliverable = item.hasReady && item.primaryRepair;
+    const hasOpenRepair = !item.isInquiry && item.activeCount > 0;
     const cleanPh = (item.phone || '').replace(/[^0-9]/g, '');
     const hasPhone = cleanPh.length >= 6;
 
@@ -489,14 +472,14 @@ export default function CustomersScreen() {
               <Feather name="arrow-right-circle" size={13} color="#FFFFFF" style={{ marginRight: 4 }} />
               <Text style={styles.actionBtnConvertText}>Convert</Text>
             </TouchableOpacity>
-          ) : isDeliverable ? (
+          ) : hasOpenRepair ? (
             <TouchableOpacity
               style={styles.actionBtnDeliver}
-              onPress={() => handleQuickDeliver(item)}
+              onPress={() => handleOpenRepairView(item)}
               activeOpacity={0.8}
             >
-              <Feather name="check-circle" size={13} color="#FFFFFF" style={{ marginRight: 4 }} />
-              <Text style={styles.actionBtnDeliverText}>Deliver</Text>
+              <Feather name="arrow-right-circle" size={13} color="#FFFFFF" style={{ marginRight: 4 }} />
+              <Text style={styles.actionBtnDeliverText}>View Repair</Text>
             </TouchableOpacity>
           ) : null}
 

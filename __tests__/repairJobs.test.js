@@ -98,9 +98,11 @@ describe('job-centric repair list data', () => {
       id: 5,
       jobKey: 'legacy-5',
       issue: 'Battery replacement',
-      balanceDue: 500,
+      receivedAmount: 800,
+      balanceDue: 0,
       isDelivered: true,
     });
+    expect(filterRepairJobs(jobs, { statusFilter: 'due', showAll: true })).toHaveLength(0);
     expect(jobs.some((job) => job.customer_id === 6 && job.isLegacyFallback)).toBe(false);
     expect(jobs.some((job) => job.customer_id === 7)).toBe(false);
     expect(jobs.some((job) => job.customer_id === 8 && job.isLegacyFallback)).toBe(true);

@@ -13,6 +13,8 @@ function withJobSummary(record, customer, isLegacyFallback, today) {
   const estimatedCost = parseFloat(record.estimated_cost) || 0;
   const advancePaid = parseFloat(record.advance_paid) || 0;
   const status = record.status || 'In Progress';
+  const isDelivered = status === 'Delivered';
+  const receivedAmount = isDelivered ? Math.max(estimatedCost, advancePaid) : advancePaid;
 
   return {
     ...record,
@@ -22,9 +24,10 @@ function withJobSummary(record, customer, isLegacyFallback, today) {
     status,
     estimated_cost: estimatedCost,
     advance_paid: advancePaid,
-    balanceDue: Math.max(0, estimatedCost - advancePaid),
+    receivedAmount,
+    balanceDue: isDelivered ? 0 : Math.max(0, estimatedCost - advancePaid),
     isReady: status === 'Ready for Delivery',
-    isDelivered: status === 'Delivered',
+    isDelivered,
     isOverdue:
       Boolean(record.delivery_date) &&
       record.delivery_date < today &&

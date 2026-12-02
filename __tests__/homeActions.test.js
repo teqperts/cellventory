@@ -69,7 +69,7 @@ describe('Home Screen Daily Operations & Next Actions', () => {
   });
 
   describe('updateRepairStatus()', () => {
-    it('updates repair status e.g. to "Delivered" and returns updated record', async () => {
+    it('updates repair status to "Delivered", settles advance_paid, and returns updated record', async () => {
       const mockUpdated = { id: 7, customer_name: 'Priya', status: 'Delivered' };
       mockRunAsync.mockResolvedValueOnce({ changes: 1 });
       mockGetFirstAsync.mockResolvedValueOnce(mockUpdated);
@@ -77,7 +77,7 @@ describe('Home Screen Daily Operations & Next Actions', () => {
       const res = await dbHelper.updateRepairStatus(7, 'Delivered');
 
       expect(mockRunAsync).toHaveBeenCalledWith(
-        'UPDATE repairs SET status = ?, updated_at = ?, updated_on = ?, updated_by = ? WHERE id = ?',
+        'UPDATE repairs SET status = ?, advance_paid = MAX(COALESCE(estimated_cost, 0), COALESCE(advance_paid, 0)), updated_at = ?, updated_on = ?, updated_by = ? WHERE id = ?',
         ['Delivered', expect.any(String), expect.any(String), 'local', 7]
       );
       expect(res).toEqual(mockUpdated);

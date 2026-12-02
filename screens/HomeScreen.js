@@ -26,7 +26,6 @@ import {
   getOpenEnquiries,
   lookupIMEI,
   searchItems,
-  updateRepairStatus,
 } from '../database/Helper';
 import { formatIMEI } from '../utils/imei';
 
@@ -196,30 +195,6 @@ export default function HomeScreen() {
     });
   };
 
-  const handleMarkDelivered = (customer) => {
-    Alert.alert(
-      '📦 Mark as Delivered',
-      `Confirm device handover to ${customer.name} for ${customer.device_model || 'device'}?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Mark Delivered',
-          style: 'default',
-          onPress: async () => {
-            try {
-              await updateRepairStatus(customer.id, 'Delivered');
-              await loadDashboardData();
-              Alert.alert('✅ Device Delivered', `${customer.name}'s repair was marked Delivered.`);
-            } catch (err) {
-              console.error('Update status error:', err);
-              Alert.alert('❌ Error', 'Failed to update delivery status.');
-            }
-          },
-        },
-      ]
-    );
-  };
-
   const openEnquiryDetails = (enquiry) => {
     if (!enquiry) return;
     navigation.navigate('CustomerDetailsScreen', {
@@ -231,6 +206,7 @@ export default function HomeScreen() {
   const openCustomerDetails = (cust) => {
     if (!cust) return;
     navigation.navigate('CustomerDetailsScreen', {
+      repairId: cust.customer_id ? cust.id : undefined,
       customer: {
         id: cust.customer_id || cust.id,
         name: cust.name || cust.customer_name || 'Walk-in Customer',
@@ -486,10 +462,10 @@ export default function HomeScreen() {
                     <TouchableOpacity
                       style={styles.btnActionDeliver}
                       activeOpacity={0.8}
-                      onPress={() => handleMarkDelivered(delivery)}
+                      onPress={() => openCustomerDetails(delivery)}
                     >
-                      <Feather name="check" size={14} color={colors.textInverse} style={{ marginRight: 4 }} />
-                      <Text style={[styles.btnActionText, { color: colors.textInverse }]}>Delivered</Text>
+                      <Feather name="arrow-right-circle" size={14} color={colors.textInverse} style={{ marginRight: 4 }} />
+                      <Text style={[styles.btnActionText, { color: colors.textInverse }]}>View Repair</Text>
                     </TouchableOpacity>
                   </View>
                 </TouchableOpacity>

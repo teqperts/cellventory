@@ -225,10 +225,12 @@ export default function CustomerDetailsScreen({ route }) {
 
     if (!isRInquiry) {
       const est = parseFloat(r.estimated_cost) || 0;
-      const adv = parseFloat(r.advance_paid) || 0;
+      const rawAdv = parseFloat(r.advance_paid) || 0;
+      const isDelivered = r.status === 'Delivered';
+      const adv = isDelivered ? Math.max(est, rawAdv) : rawAdv;
       totalEstimated += est;
       totalAdvance += adv;
-      if (r.status !== 'Delivered') {
+      if (!isDelivered) {
         activeCount++;
       }
     }
@@ -269,6 +271,14 @@ export default function CustomerDetailsScreen({ route }) {
   };
 
   const handleUpdateDeviceStatus = async (repair, newStatus) => {
+    if (newStatus === 'Delivered' && repair.status !== 'Ready for Delivery') {
+      Alert.alert(
+        'Mark Ready First',
+        `Please mark ${repair.device_model || 'this device'} as Ready for Delivery before marking it Delivered.`
+      );
+      return;
+    }
+
     const est = parseFloat(repair.estimated_cost) || 0;
     const adv = parseFloat(repair.advance_paid) || 0;
     const bal = Math.max(0, est - adv);
@@ -631,7 +641,8 @@ export default function CustomerDetailsScreen({ route }) {
 
             const rEst = parseFloat(repair.estimated_cost) || 0;
             const rAdv = parseFloat(repair.advance_paid) || 0;
-            const rBal = Math.max(0, rEst - rAdv);
+            const rReceived = isDelivered ? Math.max(rEst, rAdv) : rAdv;
+            const rBal = isDelivered ? 0 : Math.max(0, rEst - rAdv);
 
             return (
               <View key={repair.id ? `repair-${repair.id}` : `idx-${idx}`} style={styles.deviceCard}>
@@ -773,10 +784,16 @@ export default function CustomerDetailsScreen({ route }) {
                       {isInquiryItem ? 'Quotation: ' : 'Est: '}
                       <Text style={{ fontWeight: '700' }}>₹{rEst}</Text>
                       {!isInquiryItem && (
-                        <>
-                          {' '}| Adv: <Text style={{ fontWeight: '700', color: colors.inStock }}>₹{rAdv}</Text> | Due:{' '}
-                          <Text style={{ fontWeight: '800', color: rBal > 0 ? colors.outOfStock : colors.inStock }}>₹{rBal}</Text>
-                        </>
+                        isDelivered ? (
+                          <>
+                            {' '}| Received: <Text style={{ fontWeight: '800', color: colors.inStock }}>₹{rReceived}</Text>
+                          </>
+                        ) : (
+                          <>
+                            {' '}| Adv: <Text style={{ fontWeight: '700', color: colors.inStock }}>₹{rAdv}</Text> | Due:{' '}
+                            <Text style={{ fontWeight: '800', color: rBal > 0 ? colors.outOfStock : colors.inStock }}>₹{rBal}</Text>
+                          </>
+                        )
                       )}
                     </Text>
                   </View>
