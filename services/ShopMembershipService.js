@@ -37,6 +37,11 @@ function isTransientFirestoreError(error) {
   return TRANSIENT_FIRESTORE_CODES.has(code);
 }
 
+function isPermissionDeniedError(error) {
+  const code = String(error?.code || '').replace(/^firestore\//, '');
+  return code === 'permission-denied';
+}
+
 export function normalizeInviteEmail(email) {
   return typeof email === 'string' ? email.trim().toLowerCase() : '';
 }
@@ -281,17 +286,6 @@ export async function grantShopAccessByEmail({ shopId, shopName, email, ownerUid
   }
 
   const inviteRef = doc(firestore, SHOP_INVITES_COLLECTION, normalizedEmail);
-  const existingSnap = await getDoc(inviteRef);
-  if (existingSnap.exists()) {
-    const existing = existingSnap.data();
-    if (existing?.shopId && existing.shopId !== shopId && existing.status === 'pending') {
-      throw createMembershipError(
-        'membership/invite-conflict',
-        'This email already has a pending access grant for another shop.'
-      );
-    }
-  }
-
   const payload = {
     shopId,
     shopName: shopName || 'Cellventory Store',
@@ -302,7 +296,33 @@ export async function grantShopAccessByEmail({ shopId, shopName, email, ownerUid
     createdAt: serverTimestamp(),
   };
 
-  await setDoc(inviteRef, payload);
+  try {
+    await setDoc(inviteRef, payload);
+  } catch (error) {
+    if (!isPermissionDeniedError(error)) {
+      throw error;
+    }
+
+    const membershipSnap = await getDoc(doc(firestore, USER_MEMBERSHIPS_COLLECTION, ownerUid));
+    const membership = membershipSnap.exists() ? membershipSnap.data() : null;
+    const isActiveOwner =
+      membership?.status === 'active' &&
+      membership?.role === 'owner' &&
+      membership?.shopId === shopId;
+
+    if (isActiveOwner) {
+      throw createMembershipError(
+        'membership/invite-conflict',
+        'This email already has a pending access grant for another shop.'
+      );
+    }
+
+    throw createMembershipError(
+      'membership/owner-required',
+      'Only the shop owner can grant access.'
+    );
+  }
+
   return { ...payload, id: normalizedEmail };
 }
 

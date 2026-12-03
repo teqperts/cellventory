@@ -174,9 +174,7 @@ describe('ShopMembershipService', () => {
     ).rejects.toThrow('Enter a valid Google email address.');
   });
 
-  it('writes normalized email grant to shopInvites', async () => {
-    getDoc.mockResolvedValueOnce({ exists: () => false });
-
+  it('writes normalized email grant to shopInvites without pre-reading invite doc', async () => {
     const grant = await grantShopAccessByEmail({
       shopId: 'owner-uid',
       shopName: 'Owner Shop',
@@ -184,6 +182,7 @@ describe('ShopMembershipService', () => {
       ownerUid: 'owner-uid',
     });
 
+    expect(getDoc).not.toHaveBeenCalled();
     expect(grant.email).toBe('newstaff@gmail.com');
     expect(setDoc).toHaveBeenCalledWith(
       { path: 'shopInvites/newstaff@gmail.com' },
@@ -194,6 +193,54 @@ describe('ShopMembershipService', () => {
         status: 'pending',
       })
     );
+  });
+
+  it('maps permission-denied on setDoc to invite-conflict when caller is active shop owner', async () => {
+    setDoc.mockRejectedValueOnce({ code: 'permission-denied' });
+    getDoc.mockResolvedValueOnce({
+      exists: () => true,
+      data: () => ({
+        shopId: 'owner-uid',
+        role: 'owner',
+        status: 'active',
+      }),
+    });
+
+    await expect(
+      grantShopAccessByEmail({
+        shopId: 'owner-uid',
+        shopName: 'Owner Shop',
+        email: 'taken@gmail.com',
+        ownerUid: 'owner-uid',
+      })
+    ).rejects.toMatchObject({
+      code: 'membership/invite-conflict',
+      message: 'This email already has a pending access grant for another shop.',
+    });
+  });
+
+  it('maps permission-denied on setDoc to owner-required when caller is not active shop owner', async () => {
+    setDoc.mockRejectedValueOnce({ code: 'firestore/permission-denied' });
+    getDoc.mockResolvedValueOnce({
+      exists: () => true,
+      data: () => ({
+        shopId: 'owner-uid',
+        role: 'staff',
+        status: 'active',
+      }),
+    });
+
+    await expect(
+      grantShopAccessByEmail({
+        shopId: 'owner-uid',
+        shopName: 'Owner Shop',
+        email: 'newstaff@gmail.com',
+        ownerUid: 'staff-uid',
+      })
+    ).rejects.toMatchObject({
+      code: 'membership/owner-required',
+      message: 'Only the shop owner can grant access.',
+    });
   });
 
   it('prevents owner from revoking themselves', async () => {
