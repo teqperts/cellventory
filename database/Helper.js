@@ -2,6 +2,7 @@
 import * as SQLite from 'expo-sqlite';
 
 import { isUnconvertedEnquiry } from '../utils/enquiries';
+import { parseSearchQuery, scoreAndRankResults } from '../utils/universalSearch';
 
 let cachedDb = null;
 let dbInitPromise = null;
@@ -2311,6 +2312,170 @@ export async function getHomeDashboardStats() {
     dueToday: dueToday[0]?.count || 0,
     inProgress: inProgressRepairs[0]?.count || 0,
     lowStock: lowStock[0]?.count || 0,
+  };
+}
+
+function buildTokenWhere(columns, parsed) {
+  const { tokens, digitsOnly, tokenId } = parsed;
+  const clauses = [];
+  const params = [];
+
+  if (tokenId !== null && columns.includes('id_col')) {
+    // Handled explicitly by caller if needed
+  }
+
+  const textCols = columns.filter((c) => c !== 'id_col');
+  if (tokens.length > 0 && textCols.length > 0) {
+    // Filter broadly in SQL using the first non-empty token; exact multi-token ANDing is done in scoreAndRankResults
+    const anchor = `%${tokens[0]}%`;
+    clauses.push(`(${textCols.map((col) => `COALESCE(${col}, '') LIKE ?`).join(' OR ')})`);
+    textCols.forEach(() => params.push(anchor));
+  }
+
+  if (digitsOnly.length >= 3 && textCols.length > 0) {
+    const digitLike = `%${digitsOnly.slice(-Math.min(digitsOnly.length, 10))}%`;
+    clauses.push(`(${textCols.map((col) => `REPLACE(REPLACE(REPLACE(COALESCE(${col}, ''), ' ', ''), '-', ''), '+', '') LIKE ?`).join(' OR ')})`);
+    textCols.forEach(() => params.push(digitLike));
+  }
+
+  if (clauses.length === 0) {
+    return { whereSql: '1=1', params: [] };
+  }
+  return { whereSql: `(${clauses.join(' OR ')})`, params };
+}
+
+export async function universalSearch(rawQuery, { scope = 'all', limitPerTable = 60 } = {}) {
+  const parsed = parseSearchQuery(rawQuery);
+  const emptyCounts = { all: 0, repairs: 0, enquiries: 0, customers: 0, items: 0, devices: 0, sales: 0 };
+  const emptyGrouped = { repairs: [], enquiries: [], customers: [], items: [], devices: [], sales: [] };
+
+  if (!parsed.raw) {
+    return {
+      query: '',
+      effectiveScope: scope || 'all',
+      parsed,
+      counts: emptyCounts,
+      results: [],
+      grouped: emptyGrouped,
+    };
+  }
+
+  const db = await getDatabase();
+  const effectiveScope = parsed.inferredScope || scope || 'all';
+
+  const repairFilter = buildTokenWhere(
+    ['r.device_model', 'r.imei', 'r.issue', 'r.status', 'r.notes', 'r.alt_phone', 'c.name', 'c.phone'],
+    parsed
+  );
+  const repairSql =
+    parsed.tokenId !== null
+      ? `SELECT r.*, c.name as customer_name, c.phone as customer_phone
+         FROM repairs r LEFT JOIN customers c ON r.customer_id = c.id
+         WHERE r.id = ? LIMIT ?`
+      : parsed.statusIntent === 'open_repairs' || parsed.statusIntent === 'ready_repairs'
+      ? `SELECT r.*, c.name as customer_name, c.phone as customer_phone
+         FROM repairs r LEFT JOIN customers c ON r.customer_id = c.id
+         WHERE COALESCE(r.status, 'In Progress') NOT IN ('Delivered', 'Cancelled')
+         ORDER BY r.id DESC LIMIT ?`
+      : `SELECT r.*, c.name as customer_name, c.phone as customer_phone
+         FROM repairs r LEFT JOIN customers c ON r.customer_id = c.id
+         WHERE ${repairFilter.whereSql}
+         ORDER BY r.id DESC LIMIT ?`;
+  const repairParams =
+    parsed.tokenId !== null
+      ? [parsed.tokenId, limitPerTable]
+      : parsed.statusIntent === 'open_repairs' || parsed.statusIntent === 'ready_repairs'
+      ? [limitPerTable]
+      : [...repairFilter.params, limitPerTable];
+
+  const enquiryFilter = buildTokenWhere(
+    ['customer_name', 'customer_phone', 'alt_phone', 'device_model', 'imei', 'notes', 'status'],
+    parsed
+  );
+  const enquirySql =
+    parsed.statusIntent === 'open_enquiries'
+      ? `SELECT * FROM enquiries WHERE COALESCE(status, 'Open') = 'Open' AND closed_at IS NULL ORDER BY id DESC LIMIT ?`
+      : `SELECT * FROM enquiries WHERE ${enquiryFilter.whereSql} ORDER BY id DESC LIMIT ?`;
+  const enquiryParams =
+    parsed.statusIntent === 'open_enquiries'
+      ? [limitPerTable]
+      : [...enquiryFilter.params, limitPerTable];
+
+  const customerFilter = buildTokenWhere(['name', 'phone', 'alt_phone', 'email', 'address', 'notes'], parsed);
+  const itemFilter = buildTokenWhere(['name', 'brand', 'model', 'category', 'part_type', 'imei', 'notes'], parsed);
+  const itemSql =
+    parsed.statusIntent === 'low_stock'
+      ? `SELECT * FROM items WHERE quantity > 0 AND quantity < 10 ORDER BY quantity ASC, id DESC LIMIT ?`
+      : parsed.statusIntent === 'out_of_stock'
+      ? `SELECT * FROM items WHERE COALESCE(quantity, 0) = 0 ORDER BY id DESC LIMIT ?`
+      : `SELECT * FROM items WHERE ${itemFilter.whereSql} ORDER BY id DESC LIMIT ?`;
+  const itemParams =
+    parsed.statusIntent === 'low_stock' || parsed.statusIntent === 'out_of_stock'
+      ? [limitPerTable]
+      : [...itemFilter.params, limitPerTable];
+
+  const deviceFilter = buildTokenWhere(
+    ['d.imei', 'd.brand', 'd.model', 'd.device_type', 'd.serial_number', 'd.notes', 'c.name', 'c.phone'],
+    parsed
+  );
+  const saleFilter = buildTokenWhere(
+    ['item_name', 'category', 'customer_name', 'customer_phone', 'payment_mode', 'notes'],
+    parsed
+  );
+
+  const [repairs, enquiries, customers, items, devices, sales] = await Promise.all([
+    db.getAllAsync(repairSql, repairParams),
+    db.getAllAsync(enquirySql, enquiryParams),
+    db.getAllAsync(
+      `SELECT * FROM customers WHERE ${customerFilter.whereSql} ORDER BY id DESC LIMIT ?`,
+      [...customerFilter.params, limitPerTable]
+    ),
+    db.getAllAsync(itemSql, itemParams),
+    db.getAllAsync(
+      `SELECT d.*, c.name as customer_name, c.phone as customer_phone
+       FROM devices d LEFT JOIN customers c ON d.customer_id = c.id
+       WHERE ${deviceFilter.whereSql}
+       ORDER BY d.id DESC LIMIT ?`,
+      [...deviceFilter.params, limitPerTable]
+    ),
+    db.getAllAsync(
+      `SELECT * FROM sales WHERE ${saleFilter.whereSql} ORDER BY id DESC LIMIT ?`,
+      [...saleFilter.params, limitPerTable]
+    ),
+  ]);
+
+  const rankedAll = scoreAndRankResults(
+    { repairs, enquiries, customers, items, devices, sales },
+    parsed
+  );
+
+  const grouped = { repairs: [], enquiries: [], customers: [], items: [], devices: [], sales: [] };
+  for (const entry of rankedAll) {
+    if (grouped[entry.entityType]) {
+      grouped[entry.entityType].push(entry);
+    }
+  }
+
+  const counts = {
+    all: rankedAll.length,
+    repairs: grouped.repairs.length,
+    enquiries: grouped.enquiries.length,
+    customers: grouped.customers.length,
+    items: grouped.items.length,
+    devices: grouped.devices.length,
+    sales: grouped.sales.length,
+  };
+
+  const results =
+    effectiveScope === 'all' ? rankedAll : grouped[effectiveScope] || rankedAll;
+
+  return {
+    query: parsed.raw,
+    effectiveScope,
+    parsed,
+    counts,
+    results,
+    grouped,
   };
 }
 

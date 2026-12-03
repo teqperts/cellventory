@@ -1,9 +1,8 @@
 import { Feather, FontAwesome5, Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
-  FlatList,
   Linking,
   RefreshControl,
   ScrollView,
@@ -13,27 +12,37 @@ import {
   View,
 } from 'react-native';
 
-import EmptyState from '../components/EmptyState';
 import IMEIScannerModal from '../components/IMEIScannerModal';
 import CustomerModal from '../components/CustomerModal';
-import SearchBar from '../components/SearchBar';
+import UniversalSearchOverlay from '../components/UniversalSearchOverlay';
 import { borderRadius, colors, layout, shadows } from '../constants/theme';
 import { useShop } from '../context/ShopContext';
 import {
+  getCustomerById,
   getDeliveriesDueToday,
   getHomeDashboardStats,
+  getItemById,
   getNextActionSuggestions,
   getOpenEnquiries,
-  lookupIMEI,
-  searchItems,
+  universalSearch,
 } from '../database/Helper';
-import { formatIMEI } from '../utils/imei';
+import {
+  clearRecentSearches,
+  getRecentSearches,
+  saveRecentSearch,
+} from '../utils/universalSearch';
 
 export default function HomeScreen() {
   const navigation = useNavigation();
   const { shopName, dataVersion } = useShop();
   const [query, setQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchScope, setSearchScope] = useState('all');
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchCounts, setSearchCounts] = useState({});
   const [results, setResults] = useState([]);
+  const [recentSearches, setRecentSearches] = useState([]);
+  const searchSeqRef = useRef(0);
   const [stats, setStats] = useState({ dueToday: 0, inProgress: 0, lowStock: 0 });
   const [openEnquiryCount, setOpenEnquiryCount] = useState(0);
   const [todayDeliveries, setTodayDeliveries] = useState([]);
@@ -79,29 +88,45 @@ export default function HomeScreen() {
   useFocusEffect(
     useCallback(() => {
       loadDashboardData();
-      setQuery('');
-      setResults([]);
+      getRecentSearches().then(setRecentSearches);
     }, [dataVersion])
   );
 
+  const runUniversalSearch = useCallback(async (text, scopeToUse) => {
+    const trimmed = String(text || '').trim();
+    const seq = ++searchSeqRef.current;
+
+    if (!trimmed) {
+      setResults([]);
+      setSearchCounts({});
+      setSearchLoading(false);
+      return;
+    }
+
+    setSearchLoading(true);
+    try {
+      const response = await universalSearch(trimmed, { scope: scopeToUse });
+      if (seq !== searchSeqRef.current) return;
+      setResults(response.results || []);
+      setSearchCounts(response.counts || {});
+    } catch (err) {
+      if (seq === searchSeqRef.current) {
+        console.error('Universal search error:', err);
+      }
+    } finally {
+      if (seq === searchSeqRef.current) {
+        setSearchLoading(false);
+      }
+    }
+  }, []);
+
   const debouncedSearch = useMemo(() => {
     let timerId = null;
-    const fn = (text) => {
+    const fn = (text, scopeToUse) => {
       if (timerId) clearTimeout(timerId);
-      timerId = setTimeout(async () => {
-        if (!text.trim()) {
-          setResults([]);
-          return;
-        }
-
-        try {
-          const found = await searchItems(text);
-          setResults(found);
-        } catch (err) {
-          console.error('Search error:', err);
-          Alert.alert('❌ Search failed');
-        }
-      }, 300);
+      timerId = setTimeout(() => {
+        runUniversalSearch(text, scopeToUse);
+      }, 150);
     };
     fn.cancel = () => {
       if (timerId) {
@@ -110,11 +135,31 @@ export default function HomeScreen() {
       }
     };
     return fn;
-  }, []);
+  }, [runUniversalSearch]);
 
   const handleInputChange = (text) => {
     setQuery(text);
-    debouncedSearch(text);
+    if (!text.trim()) {
+      debouncedSearch.cancel();
+      searchSeqRef.current += 1;
+      setResults([]);
+      setSearchCounts({});
+      setSearchLoading(false);
+      return;
+    }
+    debouncedSearch(text, searchScope);
+  };
+
+  const handleScopeChange = (nextScope) => {
+    setSearchScope(nextScope);
+    if (query.trim()) {
+      runUniversalSearch(query, nextScope);
+    }
+  };
+
+  const handleSelectPromptOrRecent = (selectedText) => {
+    setQuery(selectedText);
+    runUniversalSearch(selectedText, searchScope);
   };
 
   useEffect(() => {
@@ -225,41 +270,89 @@ export default function HomeScreen() {
 
   const handleScanIMEI = (scannedImei) => {
     setScannerVisible(false);
-    setQuickEntryImei(scannedImei || '');
-    setQuickEntryVisible(true);
+    const clean = String(scannedImei || '').trim();
+    if (!clean) return;
+    setSearchOpen(true);
+    setQuery(clean);
+    runUniversalSearch(clean, searchScope);
   };
 
-  const renderSearchResultItem = ({ item }) => {
-    const isOutOfStock = item.quantity === 0;
-    const isLowStock = item.quantity > 0 && item.quantity < 10;
+  const handleSelectSearchResult = async (entry) => {
+    if (!entry) return;
+    if (query.trim()) {
+      const updatedRecent = await saveRecentSearch(query.trim());
+      setRecentSearches(updatedRecent);
+    }
+    setSearchOpen(false);
 
-    return (
-      <TouchableOpacity
-        style={styles.card}
-        activeOpacity={0.7}
-        onPress={() => navigation.navigate('ItemDetailsScreen', { item })}
-      >
-        <View style={styles.cardHeader}>
-          <Text style={styles.itemName} numberOfLines={1}>{item.name}</Text>
-          {isOutOfStock ? (
-            <Text style={[styles.badge, styles.badgeOut]}>Out of Stock</Text>
-          ) : isLowStock ? (
-            <Text style={[styles.badge, styles.badgeLow]}>Low: {item.quantity} left</Text>
-          ) : (
-            <Text style={[styles.badge, styles.badgeNormal]}>Qty: {item.quantity}</Text>
-          )}
-        </View>
+    const { entityType, data } = entry;
+    if (entityType === 'items') {
+      navigation.navigate('ItemDetailsScreen', { item: data });
+      return;
+    }
+    if (entityType === 'repairs') {
+      openCustomerDetails(data);
+      return;
+    }
+    if (entityType === 'enquiries') {
+      openEnquiryDetails(data);
+      return;
+    }
+    if (entityType === 'customers') {
+      openCustomerDetails(data);
+      return;
+    }
+    if (entityType === 'devices') {
+      if (data.customer_id) {
+        const cust = await getCustomerById(data.customer_id);
+        if (cust) {
+          openCustomerDetails({ ...cust, device_model: data.model, imei: data.imei });
+          return;
+        }
+      }
+      setQuickEntryImei(data.imei || '');
+      setQuickEntryVisible(true);
+      return;
+    }
+    if (entityType === 'sales') {
+      if (data.item_id) {
+        const item = await getItemById(data.item_id);
+        if (item) {
+          navigation.navigate('ItemDetailsScreen', { item });
+          return;
+        }
+      }
+      if (data.customer_id) {
+        const cust = await getCustomerById(data.customer_id);
+        if (cust) {
+          openCustomerDetails(cust);
+          return;
+        }
+      }
+      Alert.alert(
+        data.item_name || 'Sale Record',
+        `Customer: ${data.customer_name || 'Walk-in'}\nQty: ${data.quantity || 1} • Sold: ₹${data.sold_price || 0}\nPayment: ${data.payment_mode || 'Cash'}`
+      );
+    }
+  };
 
-        <View style={styles.metaRow}>
-          {item.category ? (
-            <Text style={styles.categoryPill}>{item.category}</Text>
-          ) : null}
-          <Text style={styles.metaText}>
-            {item.brand || 'No brand'} • {item.model || 'No model'}
-          </Text>
-        </View>
-      </TouchableOpacity>
-    );
+  const handleSearchWhatsApp = (phone, name) => {
+    const waNum = getWhatsAppNumber(phone);
+    if (!waNum) {
+      Alert.alert('No Phone', 'No contact phone number recorded.');
+      return;
+    }
+    const storeName = shopName || 'our shop';
+    const msg = encodeURIComponent(`Hello ${name || 'Customer'}, reaching out from ${storeName}.`);
+    Linking.openURL(`https://wa.me/${waNum}?text=${msg}`).catch(() => {
+      Alert.alert('Unable to open WhatsApp', 'Please ensure WhatsApp is installed.');
+    });
+  };
+
+  const handleCreateFromSearchQuery = (digits) => {
+    setSearchOpen(false);
+    setQuickEntryImei(digits.length >= 14 ? digits : '');
+    setQuickEntryVisible(true);
   };
 
   const hasNextActions =
@@ -269,48 +362,37 @@ export default function HomeScreen() {
 
   return (
     <View style={styles.container}>
-      {/* Top Search Bar & Persistent Controls */}
-      <View style={styles.topContainer}>
-        <SearchBar
-          value={query}
-          onChangeText={handleInputChange}
-          placeholder="Search inventory items, models..."
-          onScanPress={() => setScannerVisible(true)}
-          scanAccessibilityLabel="Scan Barcode or IMEI"
-          containerStyle={styles.searchBar}
-        />
+      {/* Universal Search Engine Hero & Glowing Pop-Out Overlay */}
+      <UniversalSearchOverlay
+        visible={searchOpen}
+        query={query}
+        scope={searchScope}
+        counts={searchCounts}
+        results={results}
+        loading={searchLoading}
+        recentSearches={recentSearches}
+        onOpen={() => setSearchOpen(true)}
+        onClose={() => setSearchOpen(false)}
+        onChangeQuery={handleInputChange}
+        onChangeScope={handleScopeChange}
+        onScanPress={() => setScannerVisible(true)}
+        onSelectResult={handleSelectSearchResult}
+        onSelectRecentOrPrompt={handleSelectPromptOrRecent}
+        onClearRecent={async () => {
+          await clearRecentSearches();
+          setRecentSearches([]);
+        }}
+        onCall={handleCall}
+        onWhatsApp={handleSearchWhatsApp}
+        onCreateFromQuery={handleCreateFromSearchQuery}
+      />
 
-        {query.trim().length > 0 && (
-          <Text style={styles.resultCount}>
-            {results.length > 0
-              ? `${results.length} item${results.length > 1 ? 's' : ''} found`
-              : 'No matching items in inventory'}
-          </Text>
-        )}
-      </View>
-
-      {/* Conditionally Show Live Search Results or Smart Feed */}
-      {query.trim().length > 0 ? (
-        <FlatList
-          data={results}
-          keyExtractor={(item) => item.id.toString()}
-          renderItem={renderSearchResultItem}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.listContent}
-          ListEmptyComponent={
-            <EmptyState
-              icon="search"
-              title="No Matching Items"
-              subtitle="Try searching with different keywords, brand name, or part model."
-            />
-          }
-        />
-      ) : (
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          keyboardShouldPersistTaps="handled"
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-        >
+      {/* Daily Operations Dashboard */}
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+      >
           {/* Quick Stat Cards */}
           <View style={styles.statsRow}>
             <StatBox
@@ -616,8 +698,7 @@ export default function HomeScreen() {
           )}
 
           <View style={{ height: 40 }} />
-        </ScrollView>
-      )}
+      </ScrollView>
 
       <IMEIScannerModal
         visible={scannerVisible}
