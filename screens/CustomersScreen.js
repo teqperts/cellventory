@@ -1,5 +1,5 @@
 // screens/CustomersScreen.js
-import { Feather, FontAwesome5 } from '@expo/vector-icons';
+import { Feather } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useCallback, useMemo, useState } from 'react';
 import {
@@ -14,35 +14,34 @@ import {
   View,
 } from 'react-native';
 
+import CustomerCard from '../components/CustomerCard';
+import CustomerModal from '../components/CustomerModal';
 import EmptyState from '../components/EmptyState';
 import FilterChipBar from '../components/FilterChipBar';
-import IMEIScannerModal from '../components/IMEIScannerModal';
-import CustomerModal from '../components/CustomerModal';
 import SearchBar from '../components/SearchBar';
-import StatusBadge from '../components/StatusBadge';
 import { borderRadius, colors, layout, shadows } from '../constants/theme';
 import { useShop } from '../context/ShopContext';
 import {
   getAllCustomers,
   getAllRepairs,
+  getAllSales,
+  getOpenEnquiries,
 } from '../database/Helper';
-import { formatIMEI } from '../utils/imei';
+import {
+  buildUnifiedCustomers,
+  computeCustomerCounts,
+  filterCustomers,
+  formatINR,
+} from '../utils/customers';
 
 const FILTER_CHIPS = [
   { id: 'all', label: 'All' },
-  { id: 'in_progress', label: '⏳ In Progress' },
-  { id: 'ready', label: '✅ Ready' },
-  { id: 'overdue', label: '⚠️ Overdue' },
-  { id: 'khata_due', label: '💰 Khata Due' },
+  { id: 'in_progress', label: 'In Progress' },
+  { id: 'ready', label: 'Ready' },
+  { id: 'overdue', label: 'Overdue' },
+  { id: 'khata_due', label: 'Khata Due' },
+  { id: 'open_enquiry', label: 'Open Enquiry' },
 ];
-
-const STATUS_TONE_MAP = {
-  in_progress: 'warning',
-  ready: 'success',
-  overdue: 'danger',
-  inquiry: 'warning',
-  settled: 'neutral',
-};
 
 export default function CustomersScreen() {
   const [customers, setCustomers] = useState([]);
@@ -50,135 +49,27 @@ export default function CustomersScreen() {
   const [activeFilter, setActiveFilter] = useState('all');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [scannerVisible, setScannerVisible] = useState(false);
   const [customerModalConfig, setCustomerModalConfig] = useState(null);
 
   const navigation = useNavigation();
   const { dataVersion } = useShop();
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     try {
       setLoading(true);
-      const [allCusts, allReps] = await Promise.all([
+      const [allCusts, allReps, allSales, openEnquiries] = await Promise.all([
         getAllCustomers(),
         getAllRepairs(),
+        getAllSales(500),
+        getOpenEnquiries(),
       ]);
-      const directoryRecords = allCusts || [];
 
-      const today = new Date().toISOString().split('T')[0];
-
-      // Group genuine repairs by customer_id
-      const repairsByCust = {};
-      (allReps || []).forEach((r) => {
-        const isRInquiry =
-          r.status === 'Inquiry' ||
-          (r.purpose && r.purpose.toLowerCase().includes('inquiry'));
-        if (!isRInquiry && r.customer_id) {
-          if (!repairsByCust[r.customer_id]) {
-            repairsByCust[r.customer_id] = [];
-          }
-          repairsByCust[r.customer_id].push(r);
-        }
-      });
-
-      // Build unified customer records
-      const unified = directoryRecords.map((c) => {
-        const custRepairs = repairsByCust[c.id] || [];
-        const isInquiry =
-          ((c.purpose &&
-            (c.purpose.toLowerCase().includes('inquiry') ||
-              c.purpose.toLowerCase().includes('enquiry'))) ||
-            c.status === 'Inquiry' ||
-            c.status === 'Enquiry') &&
-          c.status !== 'converted' &&
-          c.status !== 'Converted' &&
-          c.status !== 'closed' &&
-          c.status !== 'Closed' &&
-          !c.converted_repair_id;
-
-        let totalEst = 0;
-        let totalAdv = 0;
-        const activeRepairs = [];
-        let hasReady = false;
-        let hasOverdue = false;
-
-        custRepairs.forEach((r) => {
-          const isDelivered = r.status === 'Delivered';
-          const isReady = r.status === 'Ready for Delivery';
-          const est = parseFloat(r.estimated_cost) || 0;
-          const rawAdv = parseFloat(r.advance_paid) || 0;
-          const adv = isDelivered ? Math.max(est, rawAdv) : rawAdv;
-          totalEst += est;
-          totalAdv += adv;
-
-          if (!isDelivered) {
-            activeRepairs.push(r);
-            if (isReady) hasReady = true;
-            if (r.delivery_date && r.delivery_date < today && r.delivery_date !== '') {
-              hasOverdue = true;
-            }
-          }
-        });
-
-        const balanceDue = Math.max(0, totalEst - totalAdv);
-
-        // Determine primary active repair / display device
-        const primaryRepair = activeRepairs[0] || custRepairs[0] || null;
-        const displayDevice = primaryRepair
-          ? primaryRepair.device_model
-          : c.device_model || (isInquiry ? 'Device Inquiry' : '');
-        const displayIssue = primaryRepair
-          ? (primaryRepair.issue || primaryRepair.notes || '')
-          : (c.notes || '');
-        const displayImei = primaryRepair ? primaryRepair.imei : (c.imei || '');
-        const displayDueDate = primaryRepair ? primaryRepair.delivery_date : (c.delivery_date || '');
-
-        // Determine overall status category
-        let statusCategory = 'settled';
-        let statusLabel = '✓ Settled';
-        let statusStyle = 'settled';
-
-        if (isInquiry) {
-          statusCategory = 'inquiry';
-          statusLabel = '💡 Enquiry';
-          statusStyle = 'inquiry';
-        } else if (hasOverdue) {
-          statusCategory = 'overdue';
-          statusLabel = '⚠️ Overdue';
-          statusStyle = 'overdue';
-        } else if (hasReady) {
-          statusCategory = 'ready';
-          statusLabel = '✅ Ready';
-          statusStyle = 'ready';
-        } else if (activeRepairs.length > 0) {
-          statusCategory = 'in_progress';
-          statusLabel = '⏳ In Progress';
-          statusStyle = 'in_progress';
-        }
-
-        return {
-          ...c,
-          custRepairs,
-          activeRepairs,
-          activeCount: activeRepairs.length,
-          totalCount: custRepairs.length || (c.device_model ? 1 : 0),
-          totalEstimated: totalEst,
-          totalAdvance: totalAdv,
-          balanceDue,
-          isInquiry,
-          hasReady,
-          hasOverdue,
-          statusCategory,
-          statusLabel,
-          statusStyle,
-          primaryRepair,
-          displayDevice,
-          displayIssue,
-          displayImei,
-          displayDueDate,
-        };
-      });
-
+      const unified = buildUnifiedCustomers(
+        allCusts || [],
+        allReps || [],
+        allSales || [],
+        openEnquiries || []
+      );
       setCustomers(unified);
     } catch (err) {
       console.error('Failed to load customers:', err);
@@ -187,73 +78,25 @@ export default function CustomersScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
       loadData();
-    }, [dataVersion])
+    }, [loadData, dataVersion])
   );
 
-  const onRefresh = () => {
+  const onRefresh = useCallback(() => {
     setRefreshing(true);
     loadData();
-  };
+  }, [loadData]);
 
-  // Filter and search logic
-  const filteredCustomers = useMemo(() => {
-    const q = (search || '').toLowerCase().trim();
+  const counts = useMemo(() => computeCustomerCounts(customers), [customers]);
 
-    return customers.filter((item) => {
-      // 1. Chip Filter
-      if (activeFilter === 'in_progress' && item.statusCategory !== 'in_progress') {
-        return false;
-      }
-      if (activeFilter === 'ready' && !item.hasReady) {
-        return false;
-      }
-      if (activeFilter === 'overdue' && !item.hasOverdue) {
-        return false;
-      }
-      if (activeFilter === 'khata_due' && item.balanceDue <= 0) {
-        return false;
-      }
-      // 2. Query Search
-      if (q) {
-        const nameMatch = (item.name || '').toLowerCase().includes(q);
-        const phoneMatch = (item.phone || '').replace(/\D/g, '').includes(q.replace(/\D/g, ''));
-        const modelMatch = (item.displayDevice || '').toLowerCase().includes(q);
-        const imeiMatch = (item.displayImei || '').includes(q);
-        const issueMatch = (item.displayIssue || '').toLowerCase().includes(q);
-
-        return nameMatch || phoneMatch || modelMatch || imeiMatch || issueMatch;
-      }
-
-      return true;
-    });
-  }, [customers, search, activeFilter]);
-
-  // Compute counts for filter pills
-  const counts = useMemo(() => {
-    let inProgress = 0;
-    let ready = 0;
-    let overdue = 0;
-    let khata = 0;
-    customers.forEach((c) => {
-      if (c.statusCategory === 'in_progress') inProgress++;
-      if (c.hasReady) ready++;
-      if (c.hasOverdue) overdue++;
-      if (c.balanceDue > 0) khata++;
-    });
-
-    return {
-      all: customers.length,
-      in_progress: inProgress,
-      ready,
-      overdue,
-      khata_due: khata,
-    };
-  }, [customers]);
+  const filteredCustomers = useMemo(
+    () => filterCustomers(customers, { search, filter: activeFilter }),
+    [customers, search, activeFilter]
+  );
 
   const handleCall = (phone) => {
     if (!phone) {
@@ -274,7 +117,9 @@ export default function CustomersScreen() {
     const cleanDigits = phone.replace(/\D/g, '');
     const finalPhone = cleanDigits.length === 10 ? `91${cleanDigits}` : cleanDigits;
     const msg = encodeURIComponent(
-      `Hello ${name || 'Customer'}, greetings from Cellventory regarding your ${device || 'device'}.`
+      `Hello ${name || 'Customer'}, greetings from Cellventory${
+        device ? ` regarding your ${device}` : ''
+      }.`
     );
     Linking.openURL(`https://wa.me/${finalPhone}?text=${msg}`).catch(() => {
       Alert.alert('Error', 'Unable to open WhatsApp.');
@@ -282,11 +127,18 @@ export default function CustomersScreen() {
   };
 
   const handleConvertInquiry = (item) => {
+    const enq = item.primaryEnquiry || item;
     setCustomerModalConfig({
       mode: 'create',
       initialAction: 'Repair',
-      initialCustomer: item,
-      sourceInquiryId: item.id,
+      initialCustomer: {
+        ...item,
+        device_model: enq.device_model || item.device_model || '',
+        imei: enq.imei || item.imei || '',
+        notes: enq.notes || item.notes || '',
+        estimated_cost: enq.estimated_cost || item.estimated_cost || '',
+      },
+      sourceInquiryId: enq.id || item.id,
     });
   };
 
@@ -297,185 +149,57 @@ export default function CustomersScreen() {
     });
   };
 
-  const handleScanCode = (scannedCode) => {
-    setScannerVisible(false);
-    if (scannedCode) {
-      setSearch(scannedCode.trim());
-    }
-  };
-
-  // Render a Single Clean Customer Card
-  const renderCustomerCard = ({ item }) => {
-    const hasOpenRepair = !item.isInquiry && item.activeCount > 0;
-    const cleanPh = (item.phone || '').replace(/[^0-9]/g, '');
-    const hasPhone = cleanPh.length >= 6;
-
-    return (
-      <TouchableOpacity
-        style={styles.card}
-        activeOpacity={0.75}
-        onPress={() => navigation.navigate('CustomerDetailsScreen', { customer: item })}
-      >
-        {/* Top Header: Customer Identity & Status */}
-        <View style={styles.cardHeader}>
-          <View style={styles.avatarCircle}>
-            <Text style={styles.avatarText}>{item.name?.charAt(0).toUpperCase() || 'C'}</Text>
-          </View>
-          <View style={styles.customerInfoCol}>
-            <View style={styles.nameRow}>
-              <Text style={styles.customerName} numberOfLines={1}>
-                {item.name}
-              </Text>
-              {item.activeCount > 1 && (
-                <View style={styles.multiDevicePill}>
-                  <Text style={styles.multiDevicePillText}>{item.activeCount} Devices</Text>
-                </View>
-              )}
-            </View>
-            <Text style={styles.customerPhone} numberOfLines={1}>
-              {item.phone || 'No phone number'}
-            </Text>
-          </View>
-
-          {/* Status Badge */}
-          <StatusBadge
-            label={item.statusLabel}
-            tone={STATUS_TONE_MAP[item.statusStyle] || 'neutral'}
-          />
-        </View>
-
-        {/* Middle Section: Device, Issue & Due Summary */}
-        <View style={styles.cardBody}>
-          {item.displayDevice ? (
-            <View style={styles.deviceRow}>
-              <Feather
-                name={item.isInquiry ? 'help-circle' : 'smartphone'}
-                size={13}
-                color={item.isInquiry ? colors.lowStock : colors.primary}
-                style={{ marginRight: 6 }}
-              />
-              <Text style={styles.deviceText} numberOfLines={1}>
-                {item.displayDevice}
-                {item.displayIssue ? ` • ${item.displayIssue}` : ''}
-              </Text>
-            </View>
-          ) : null}
-
-          {/* Metadata Row: Due Date & Khata Balance */}
-          <View style={styles.metaRow}>
-            {item.displayDueDate ? (
-              <View style={styles.metaItem}>
-                <Feather
-                  name="calendar"
-                  size={11}
-                  color={item.hasOverdue ? colors.outOfStock : colors.textMuted}
-                  style={{ marginRight: 4 }}
-                />
-                <Text style={[styles.metaText, item.hasOverdue && styles.metaTextOverdue]}>
-                  {item.hasOverdue ? `Overdue (${item.displayDueDate})` : `Due: ${item.displayDueDate}`}
-                </Text>
-              </View>
-            ) : null}
-
-            {item.displayImei ? (
-              <View style={styles.metaItem}>
-                <Feather name="hash" size={11} color={colors.textMuted} style={{ marginRight: 3 }} />
-                <Text style={styles.metaText}>{formatIMEI(item.displayImei)}</Text>
-              </View>
-            ) : null}
-
-            {item.balanceDue > 0 ? (
-              <View style={styles.khataDueBadge}>
-                <Text style={styles.khataDueText}>Due: ₹{item.balanceDue}</Text>
-              </View>
-            ) : item.totalEstimated > 0 ? (
-              <View style={styles.khataPaidBadge}>
-                <Text style={styles.khataPaidText}>Paid</Text>
-              </View>
-            ) : null}
-          </View>
-        </View>
-
-        {/* Bottom Actions: Call, WhatsApp & Quick Deliver */}
-        <View style={styles.cardActions}>
-          {hasPhone ? (
-            <>
-              <TouchableOpacity
-                style={styles.actionBtnCall}
-                onPress={() => handleCall(item.phone)}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <Feather name="phone" size={13} color={colors.primary} style={{ marginRight: 5 }} />
-                <Text style={styles.actionBtnCallText}>Call</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.actionBtnWa}
-                onPress={() => handleWhatsApp(item.name, item.phone, item.displayDevice)}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <FontAwesome5 name="whatsapp" size={14} color={colors.inStock} style={{ marginRight: 5 }} />
-                <Text style={styles.actionBtnWaText}>WhatsApp</Text>
-              </TouchableOpacity>
-            </>
-          ) : (
-            <TouchableOpacity
-              style={styles.actionBtnAddPhone}
-              onPress={() =>
-                setCustomerModalConfig({
-                  mode: 'edit',
-                  initialCustomer: item,
-                })
-              }
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <Feather name="phone" size={12} color={colors.primary} style={{ marginRight: 4 }} />
-              <Text style={styles.actionBtnAddPhoneText}>+ Add Phone</Text>
-            </TouchableOpacity>
-          )}
-
-          {item.isInquiry ? (
-            <TouchableOpacity
-              style={styles.actionBtnConvert}
-              onPress={() => handleConvertInquiry(item)}
-              activeOpacity={0.8}
-            >
-              <Feather name="arrow-right-circle" size={13} color="#FFFFFF" style={{ marginRight: 4 }} />
-              <Text style={styles.actionBtnConvertText}>Convert</Text>
-            </TouchableOpacity>
-          ) : hasOpenRepair ? (
-            <TouchableOpacity
-              style={styles.actionBtnDeliver}
-              onPress={() => handleOpenRepairView(item)}
-              activeOpacity={0.8}
-            >
-              <Feather name="arrow-right-circle" size={13} color="#FFFFFF" style={{ marginRight: 4 }} />
-              <Text style={styles.actionBtnDeliverText}>View Repair</Text>
-            </TouchableOpacity>
-          ) : null}
-
-          <TouchableOpacity
-            style={styles.actionBtnDetails}
-            onPress={() => navigation.navigate('CustomerDetailsScreen', { customer: item })}
-          >
-            <Feather name="chevron-right" size={16} color={colors.textMuted} />
-          </TouchableOpacity>
-        </View>
-      </TouchableOpacity>
-    );
-  };
+  const renderCustomerCard = ({ item }) => (
+    <CustomerCard
+      item={item}
+      onPress={(cust) => navigation.navigate('CustomerDetailsScreen', { customer: cust })}
+      onCall={handleCall}
+      onWhatsApp={handleWhatsApp}
+      onAddPhone={(cust) =>
+        setCustomerModalConfig({
+          mode: 'edit',
+          initialCustomer: cust,
+        })
+      }
+      onOpenRepair={handleOpenRepairView}
+      onConvertInquiry={handleConvertInquiry}
+    />
+  );
 
   return (
     <View style={styles.container}>
-      {/* Search Input Bar with Integrated Camera Scanner */}
+      {/* Inline Customer-Only Search Bar (No Popout) */}
       <SearchBar
         value={search}
         onChangeText={setSearch}
-        placeholder="Search by name, phone, device, IMEI..."
-        onScanPress={() => setScannerVisible(true)}
-        scanAccessibilityLabel="Scan Barcode or IMEI"
+        placeholder="Search customers by name, phone..."
         containerStyle={styles.searchBarContainer}
       />
+
+      {/* Compact Summary Strip */}
+      <View style={styles.summaryStrip}>
+        <View style={styles.summaryCol}>
+          <Text style={styles.summaryLabel}>Customers</Text>
+          <Text style={styles.summaryValue}>{counts.all}</Text>
+        </View>
+        <View style={styles.summaryDivider} />
+        <View style={styles.summaryCol}>
+          <Text style={styles.summaryLabel}>Active Jobs</Text>
+          <Text style={styles.summaryValue}>{counts.activeRepairsCount}</Text>
+        </View>
+        <View style={styles.summaryDivider} />
+        <View style={styles.summaryCol}>
+          <Text style={styles.summaryLabel}>Khata Due</Text>
+          <Text
+            style={[
+              styles.summaryValue,
+              counts.totalKhataDue > 0 && { color: colors.outOfStock },
+            ]}
+          >
+            {formatINR(counts.totalKhataDue)}
+          </Text>
+        </View>
+      </View>
 
       {/* Horizontal Status Filter Chips */}
       <FilterChipBar
@@ -501,7 +225,11 @@ export default function CustomersScreen() {
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              colors={[colors.primary]}
+            />
           }
           ListEmptyComponent={
             <EmptyState
@@ -509,10 +237,10 @@ export default function CustomersScreen() {
               title="No Customers Found"
               subtitle={
                 search
-                  ? 'No records match your search query.'
+                  ? 'No customers match your name or phone search.'
                   : activeFilter !== 'all'
                   ? 'No customers match the selected filter.'
-                  : 'Tap "+" below to record your first customer or repair.'
+                  : 'Tap "+" below to add your first customer.'
               }
             />
           }
@@ -542,13 +270,6 @@ export default function CustomersScreen() {
           loadData();
         }}
       />
-
-      {/* Camera Barcode / IMEI Scanner */}
-      <IMEIScannerModal
-        visible={scannerVisible}
-        onClose={() => setScannerVisible(false)}
-        onScan={handleScanCode}
-      />
     </View>
   );
 }
@@ -566,238 +287,45 @@ const styles = StyleSheet.create({
   searchBarContainer: {
     marginHorizontal: layout.screenPaddingH,
     marginTop: 12,
-    marginBottom: 8,
+    marginBottom: 10,
+  },
+  summaryStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: layout.screenPaddingH,
+    marginBottom: 10,
+    backgroundColor: colors.surface,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: 9,
+    ...shadows.card,
+  },
+  summaryCol: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  summaryDivider: {
+    width: 1,
+    height: 24,
+    backgroundColor: colors.border,
+  },
+  summaryLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.textMuted,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  summaryValue: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: colors.textPrimary,
+    marginTop: 2,
   },
   listContent: {
     paddingHorizontal: layout.screenPaddingH,
-    paddingBottom: 85,
-  },
-  card: {
-    backgroundColor: colors.surface,
-    borderRadius: borderRadius.lg,
-    padding: 14,
-    marginBottom: 10,
-    borderWidth: 1,
-    borderColor: colors.border,
-    ...shadows.card,
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-  avatarCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: colors.surfaceSubtle,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 10,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  avatarText: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: colors.primary,
-  },
-  customerInfoCol: {
-    flex: 1,
-  },
-  nameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  customerName: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: colors.textPrimary,
-    flexShrink: 1,
-  },
-  multiDevicePill: {
-    backgroundColor: colors.surfaceElevated,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: 99,
-    marginLeft: 6,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-  },
-  multiDevicePillText: {
-    fontSize: 9,
-    fontWeight: '700',
-    color: colors.primary,
-  },
-  customerPhone: {
-    fontSize: 12,
-    color: colors.textSecondary,
-    fontWeight: '500',
-    marginTop: 1,
-  },
-  cardBody: {
-    backgroundColor: colors.surfaceSubtle,
-    borderRadius: borderRadius.md,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    marginBottom: 10,
-  },
-  deviceRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 5,
-  },
-  deviceText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: colors.textPrimary,
-    flex: 1,
-  },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  metaItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  metaText: {
-    fontSize: 11,
-    color: colors.textSecondary,
-    fontWeight: '500',
-  },
-  metaTextOverdue: {
-    color: colors.outOfStock,
-    fontWeight: '700',
-  },
-  khataDueBadge: {
-    backgroundColor: colors.outOfStockBg,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: borderRadius.sm,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-  },
-  khataDueText: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: colors.outOfStock,
-  },
-  khataPaidBadge: {
-    backgroundColor: colors.inStockBg,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: borderRadius.sm,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-  },
-  khataPaidText: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: colors.inStock,
-  },
-  cardActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  actionBtnAddPhone: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.surfaceElevated,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    paddingHorizontal: 10,
-    height: 32,
-    borderRadius: borderRadius.sm,
-  },
-  actionBtnAddPhoneText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.primary,
-  },
-  actionBtnCall: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.surfaceSubtle,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: 12,
-    height: 32,
-    borderRadius: borderRadius.sm,
-  },
-  actionBtnCallText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.primary,
-  },
-  actionBtnWa: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.inStockBg,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    paddingHorizontal: 12,
-    height: 32,
-    borderRadius: borderRadius.sm,
-  },
-  actionBtnWaText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.inStock,
-  },
-  actionBtnDeliver: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#059669',
-    paddingHorizontal: 12,
-    height: 32,
-    borderRadius: borderRadius.sm,
-    ...shadows.card,
-  },
-  actionBtnDeliverText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  actionBtnConvert: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#059669',
-    paddingHorizontal: 12,
-    height: 32,
-    borderRadius: borderRadius.sm,
-    ...shadows.card,
-  },
-  actionBtnConvertText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  actionBtnDetails: {
-    marginLeft: 'auto',
-    padding: 6,
-  },
-  emptyContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 60,
-    paddingHorizontal: 20,
-  },
-  emptyTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: colors.textPrimary,
-    marginBottom: 4,
-  },
-  emptySubtitle: {
-    fontSize: 12,
-    color: colors.textSecondary,
-    textAlign: 'center',
-    lineHeight: 18,
-    maxWidth: 280,
+    paddingBottom: 88,
   },
   fab: {
     position: 'absolute',

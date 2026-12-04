@@ -1,4 +1,4 @@
-import { buildRepairJobs, filterRepairJobs } from '../utils/repairJobs';
+import { buildRepairJobs, computeRepairSummary, filterRepairJobs } from '../utils/repairJobs';
 
 describe('job-centric repair list data', () => {
   const today = '2026-11-28';
@@ -97,7 +97,7 @@ describe('job-centric repair list data', () => {
     expect(filterRepairJobs(jobs, { showAll: true })).toHaveLength(12);
   });
 
-  it('searches job details without matching customer identity', () => {
+  it('searches repair details as well as customer name and phone', () => {
     const jobs = buildRepairJobs(
       [{ id: 5, name: 'Asha Patel', phone: '9876543210' }],
       [
@@ -113,7 +113,64 @@ describe('job-centric repair list data', () => {
     );
 
     expect(filterRepairJobs(jobs, { search: 'Pixel 8', showAll: true })).toHaveLength(1);
-    expect(filterRepairJobs(jobs, { search: 'Asha Patel', showAll: true })).toHaveLength(0);
-    expect(filterRepairJobs(jobs, { search: '9876543210', showAll: true })).toHaveLength(0);
+    expect(filterRepairJobs(jobs, { search: 'Asha Patel', showAll: true })).toHaveLength(1);
+    expect(filterRepairJobs(jobs, { search: '9876543210', showAll: true })).toHaveLength(1);
+    expect(filterRepairJobs(jobs, { search: 'nonexistent', showAll: true })).toHaveLength(0);
+  });
+
+  it('filters delivered repairs, supports sorting, and computes summary counts', () => {
+    const jobs = buildRepairJobs(
+      [{ id: 5, name: 'Asha Patel', phone: '9876543210' }],
+      [
+        {
+          id: 1,
+          customer_id: 5,
+          purpose: 'Repair / Service',
+          device_model: 'iPhone 12',
+          status: 'Delivered',
+          estimated_cost: 2000,
+          advance_paid: 2000,
+          created_at: '2026-11-18T10:00:00.000Z',
+        },
+        {
+          id: 2,
+          customer_id: 5,
+          purpose: 'Repair / Service',
+          device_model: 'Pixel 8',
+          status: 'Ready for Delivery',
+          delivery_date: '2026-11-29',
+          estimated_cost: 3000,
+          advance_paid: 500,
+          created_at: '2026-11-19T10:00:00.000Z',
+        },
+        {
+          id: 3,
+          customer_id: 5,
+          purpose: 'Repair / Service',
+          device_model: 'Galaxy S23',
+          status: 'In Progress',
+          delivery_date: '2026-11-20',
+          estimated_cost: 1200,
+          advance_paid: 200,
+          created_at: '2026-11-20T10:00:00.000Z',
+        },
+      ],
+      today
+    );
+
+    expect(filterRepairJobs(jobs, { statusFilter: 'delivered', showAll: true }).map((j) => j.id)).toEqual([1]);
+    expect(filterRepairJobs(jobs, { sortBy: 'balance_desc', showAll: true }).map((j) => j.id)).toEqual([2, 3, 1]);
+    expect(filterRepairJobs(jobs, { sortBy: 'overdue_first', showAll: true }).map((j) => j.id)).toEqual([3, 2, 1]);
+    expect(filterRepairJobs(jobs, { limit: 2 }).map((j) => j.id)).toEqual([3, 2]);
+
+    expect(computeRepairSummary(jobs)).toEqual({
+      total: 3,
+      inProgress: 1,
+      ready: 1,
+      overdue: 1,
+      delivered: 1,
+      balanceDueCount: 2,
+      totalBalanceDue: 3500,
+    });
   });
 });
