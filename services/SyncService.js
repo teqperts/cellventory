@@ -5,7 +5,7 @@ import {
   limit,
   onSnapshot,
   query,
-  setDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 
@@ -23,6 +23,9 @@ import {
   setSyncMeta,
   SYNC_TABLES_ORDER,
 } from '../database/Helper';
+
+const FIRESTORE_BATCH_WRITE_LIMIT = 400;
+const CURSOR_OVERLAP_MS = 5 * 60 * 1000;
 
 let activeShopId = null;
 let unsubscribers = [];
@@ -52,6 +55,31 @@ function sanitizeForFirestore(record) {
   return clean;
 }
 
+export function getSyncCursorKey(tableName) {
+  return `sync_cursor_${tableName}`;
+}
+
+export function computeOverlapCursor(isoCursor, overlapMs = CURSOR_OVERLAP_MS) {
+  if (!isoCursor || typeof isoCursor !== 'string') return null;
+  const ms = Date.parse(isoCursor);
+  if (!Number.isFinite(ms)) return null;
+  return new Date(Math.max(0, ms - overlapMs)).toISOString();
+}
+
+function getMaxUpdatedOn(docs, fallbackIso) {
+  let maxMs = -Infinity;
+  let maxIso = null;
+  for (const d of docs || []) {
+    if (typeof d?.updated_on !== 'string') continue;
+    const ms = Date.parse(d.updated_on);
+    if (Number.isFinite(ms) && ms > maxMs) {
+      maxMs = ms;
+      maxIso = d.updated_on;
+    }
+  }
+  return maxIso || fallbackIso;
+}
+
 async function seedFirestoreIfNeeded(shopId) {
   const itemsSnap = await getDocs(query(collection(firestore, 'shops', shopId, 'items'), limit(1)));
   if (!itemsSnap.empty) {
@@ -62,8 +90,8 @@ async function seedFirestoreIfNeeded(shopId) {
     const rows = await getAllLocalRecordsForSync(tableName);
     if (!rows.length) continue;
 
-    for (let i = 0; i < rows.length; i += 400) {
-      const chunk = rows.slice(i, i + 400);
+    for (let i = 0; i < rows.length; i += FIRESTORE_BATCH_WRITE_LIMIT) {
+      const chunk = rows.slice(i, i + FIRESTORE_BATCH_WRITE_LIMIT);
       const batch = writeBatch(firestore);
       for (const row of chunk) {
         if (!row.sync_id) continue;
@@ -98,26 +126,38 @@ export async function flushSyncOutbox(shopId = activeShopId) {
 
       const now = new Date().toISOString();
       const actor = getCurrentActor();
+      const writes = [];
 
       for (const entry of latestByKey.values()) {
         const ref = doc(firestore, 'shops', shopId, entry.table_name, entry.sync_id);
         if (entry.operation === 'delete') {
-          await setDoc(
+          writes.push({
             ref,
-            {
+            data: {
               sync_id: entry.sync_id,
               deleted: true,
               updated_on: now,
               updated_by: actor,
             },
-            { merge: true }
-          );
+          });
         } else {
           const record = await getRecordForSync(entry.table_name, entry.sync_id);
           if (record) {
-            await setDoc(ref, sanitizeForFirestore({ ...record, deleted: false }), { merge: true });
+            writes.push({
+              ref,
+              data: sanitizeForFirestore({ ...record, deleted: false }),
+            });
           }
         }
+      }
+
+      for (let i = 0; i < writes.length; i += FIRESTORE_BATCH_WRITE_LIMIT) {
+        const chunk = writes.slice(i, i + FIRESTORE_BATCH_WRITE_LIMIT);
+        const batch = writeBatch(firestore);
+        for (const item of chunk) {
+          batch.set(item.ref, item.data, { merge: true });
+        }
+        await batch.commit();
       }
 
       await markSyncOutboxDone(processedIds);
@@ -157,6 +197,9 @@ export async function startShopSync({ shopId, onRemoteUpdate, onStatusChange } =
     const previousShopId = await getSyncMeta('synced_shop_id');
     if (previousShopId && previousShopId !== shopId) {
       await clearShopLocalData();
+      for (const tableName of SYNC_TABLES_ORDER) {
+        await setSyncMeta(getSyncCursorKey(tableName), null);
+      }
     }
     await setSyncMeta('synced_shop_id', shopId);
 
@@ -172,11 +215,22 @@ export async function startShopSync({ shopId, onRemoteUpdate, onStatusChange } =
 
     for (const tableName of SYNC_TABLES_ORDER) {
       const colRef = collection(firestore, 'shops', shopId, tableName);
+      const cursorKey = getSyncCursorKey(tableName);
+      let savedCursor = await getSyncMeta(cursorKey);
+      const overlapCursor = computeOverlapCursor(savedCursor);
+      const targetQuery = overlapCursor
+        ? query(colRef, where('updated_on', '>', overlapCursor))
+        : colRef;
+
       const unsub = onSnapshot(
-        colRef,
+        targetQuery,
         async (snapshot) => {
           const changes = snapshot.docChanges();
           if (!changes.length) {
+            if (!savedCursor) {
+              savedCursor = new Date().toISOString();
+              await setSyncMeta(cursorKey, savedCursor);
+            }
             emitStatus('synced');
             return;
           }
@@ -194,6 +248,11 @@ export async function startShopSync({ shopId, onRemoteUpdate, onStatusChange } =
 
           if (docsToApply.length > 0) {
             const applied = await applyRemoteSyncBatch({ [tableName]: docsToApply });
+            const nextCursor = getMaxUpdatedOn(docsToApply, new Date().toISOString());
+            if (!savedCursor || Date.parse(nextCursor) > Date.parse(savedCursor)) {
+              savedCursor = nextCursor;
+              await setSyncMeta(cursorKey, savedCursor);
+            }
             if (applied > 0 && typeof remoteUpdateCallback === 'function') {
               remoteUpdateCallback();
             }

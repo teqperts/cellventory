@@ -1,7 +1,13 @@
-import { setDoc } from 'firebase/firestore';
+import { onSnapshot, query, where, writeBatch } from 'firebase/firestore';
 
 import * as dbHelper from '../database/Helper';
-import { flushSyncOutbox } from '../services/SyncService';
+import {
+  computeOverlapCursor,
+  flushSyncOutbox,
+  getSyncCursorKey,
+  startShopSync,
+  stopShopSync,
+} from '../services/SyncService';
 
 const mockExecAsync = jest.fn().mockResolvedValue(undefined);
 const mockRunAsync = jest.fn().mockResolvedValue({ lastInsertRowId: 1, changes: 1 });
@@ -23,24 +29,30 @@ jest.mock('../config/firebase', () => ({
   firestore: { name: 'mock-firestore' },
 }));
 
+const mockBatchSet = jest.fn();
+const mockBatchCommit = jest.fn().mockResolvedValue(undefined);
+
 jest.mock('firebase/firestore', () => ({
   collection: jest.fn((...parts) => ({ path: parts.slice(1).join('/') })),
   doc: jest.fn((...parts) => ({ path: parts.slice(1).join('/') })),
   getDocs: jest.fn().mockResolvedValue({ empty: true }),
   limit: jest.fn(),
   onSnapshot: jest.fn(() => jest.fn()),
-  query: jest.fn(),
+  query: jest.fn((...args) => ({ queryArgs: args })),
+  where: jest.fn((...args) => ({ whereArgs: args })),
   setDoc: jest.fn().mockResolvedValue(undefined),
-  writeBatch: jest.fn(() => ({ set: jest.fn(), commit: jest.fn().mockResolvedValue(undefined) })),
+  writeBatch: jest.fn(() => ({ set: mockBatchSet, commit: mockBatchCommit })),
 }));
 
 describe('SyncService & Audit Columns', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    stopShopSync();
     dbHelper.setCurrentActor('staff@example.com');
   });
 
   afterEach(() => {
+    stopShopSync();
     dbHelper.setCurrentActor('local');
   });
 
@@ -58,7 +70,13 @@ describe('SyncService & Audit Columns', () => {
     expect(customer.sync_id).toBeTruthy();
   });
 
-  it('flushes pending upsert and delete outbox entries to Firestore', async () => {
+  it('computes a 5-minute overlap cursor for clock-skew safety', () => {
+    expect(computeOverlapCursor(null)).toBeNull();
+    expect(computeOverlapCursor('invalid-date')).toBeNull();
+    expect(computeOverlapCursor('2026-12-04T12:05:00.000Z')).toBe('2026-12-04T12:00:00.000Z');
+  });
+
+  it('flushes pending upsert and delete outbox entries to Firestore using writeBatch', async () => {
     mockGetAllAsync.mockResolvedValueOnce([
       { id: 1, table_name: 'items', sync_id: 'item-sync-1', operation: 'upsert' },
       { id: 2, table_name: 'customers', sync_id: 'cust-sync-2', operation: 'delete' },
@@ -75,19 +93,63 @@ describe('SyncService & Audit Columns', () => {
 
     const res = await flushSyncOutbox('shop-1');
     expect(res.flushed).toBe(2);
-    expect(setDoc).toHaveBeenCalledWith(
+    expect(writeBatch).toHaveBeenCalledTimes(1);
+    expect(mockBatchSet).toHaveBeenCalledWith(
       { path: 'shops/shop-1/items/item-sync-1' },
       expect.objectContaining({ name: 'Screen', deleted: false }),
       { merge: true }
     );
-    expect(setDoc).toHaveBeenCalledWith(
+    expect(mockBatchSet).toHaveBeenCalledWith(
       { path: 'shops/shop-1/customers/cust-sync-2' },
       expect.objectContaining({ sync_id: 'cust-sync-2', deleted: true, updated_by: 'staff@example.com' }),
       { merge: true }
     );
+    expect(mockBatchCommit).toHaveBeenCalledTimes(1);
     expect(mockRunAsync).toHaveBeenCalledWith(
       expect.stringContaining('DELETE FROM sync_outbox WHERE id IN'),
       [1, 2]
+    );
+  });
+
+  it('uses incremental updated_on queries when sync cursors exist and full collection when absent', async () => {
+    mockGetFirstAsync.mockImplementation(async (sql, params) => {
+      if (sql.includes('sync_meta') && params?.[0] === 'synced_shop_id') {
+        return { value: 'shop-1' };
+      }
+      if (sql.includes('sync_meta') && params?.[0] === getSyncCursorKey('items')) {
+        return { value: '2026-12-04T12:05:00.000Z' };
+      }
+      return null;
+    });
+
+    await startShopSync({ shopId: 'shop-1' });
+
+    expect(where).toHaveBeenCalledWith('updated_on', '>', '2026-12-04T12:00:00.000Z');
+    expect(query).toHaveBeenCalledWith(
+      { path: 'shops/shop-1/items' },
+      { whereArgs: ['updated_on', '>', '2026-12-04T12:00:00.000Z'] }
+    );
+    // Tables without a saved cursor attach directly on the collection ref
+    expect(onSnapshot).toHaveBeenCalledWith(
+      { path: 'shops/shop-1/customers' },
+      expect.any(Function),
+      expect.any(Function)
+    );
+  });
+
+  it('clears sync cursors when switching shops', async () => {
+    mockGetFirstAsync.mockImplementation(async (sql, params) => {
+      if (sql.includes('sync_meta') && params?.[0] === 'synced_shop_id') {
+        return { value: 'old-shop' };
+      }
+      return null;
+    });
+
+    await startShopSync({ shopId: 'new-shop' });
+
+    expect(mockRunAsync).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO sync_meta'),
+      [getSyncCursorKey('items'), null]
     );
   });
 
