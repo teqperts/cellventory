@@ -200,6 +200,7 @@ async function bootstrapApprovedOwnerShop(user, request) {
     };
 
     transaction.update(shopRef, {
+      status: 'approved',
       users: nextUsers,
       memberUids: addUnique(shopData?.memberUids, user.uid),
       updatedAt: serverTimestamp(),

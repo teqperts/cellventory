@@ -59,7 +59,7 @@ service cloud.firestore {
     }
 
     match /shops/{shopId} {
-      allow read: if isGoogleUser()
+      allow get: if isGoogleUser()
         && (
           request.auth.uid == shopId
           || (
@@ -71,6 +71,15 @@ service cloud.firestore {
             isVerifiedGoogleUser()
             && resource != null
             && resource.data.invitedEmails is list
+            && request.auth.token.email.lower() in resource.data.invitedEmails
+          )
+        );
+
+      allow list: if isGoogleUser()
+        && (
+          request.auth.uid in resource.data.memberUids
+          || (
+            isVerifiedGoogleUser()
             && request.auth.token.email.lower() in resource.data.invitedEmails
           )
         );
@@ -123,7 +132,10 @@ service cloud.firestore {
         && (
           // Approved owner bootstrapping their initial users/memberUids or managing shop
           (
-            resource.data.status == 'approved'
+            (
+              resource.data.status == 'approved'
+              || (request.auth.uid == shopId && !('status' in resource.data))
+            )
             && request.resource.data.status == 'approved'
             && request.resource.data.ownerUid == resource.data.ownerUid
             && (
