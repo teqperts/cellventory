@@ -52,38 +52,21 @@ describe('job-centric repair list data', () => {
     expect(jobs.map((job) => job.id)).toEqual([1]);
   });
 
-  it('includes legacy repair records without duplicating customers that have repair rows', () => {
+  it('builds repair jobs strictly from repairs without synthesizing legacy customer rows', () => {
     const jobs = buildRepairJobs(
       [
         {
           id: 5,
-          name: 'Legacy Repair',
+          name: 'Customer Without Repair Row',
           purpose: 'Repair / Service',
           device_model: 'iPhone 11',
           notes: 'Battery replacement',
-          status: 'Delivered',
-          estimated_cost: 800,
-          advance_paid: 300,
-          created_at: '2026-11-18T12:00:00.000Z',
         },
         {
           id: 6,
           name: 'Existing Repair',
           purpose: 'Repair / Service',
           device_model: 'Pixel 7',
-        },
-        {
-          id: 7,
-          name: 'Purchase Contact',
-          purpose: 'Purchase',
-          device_model: 'Used Phone',
-        },
-        {
-          id: 8,
-          name: 'Repair with Purchase Record',
-          purpose: 'Repair / Service',
-          device_model: 'iPhone 12',
-          notes: 'Charging port',
         },
       ],
       [
@@ -93,19 +76,13 @@ describe('job-centric repair list data', () => {
       today
     );
 
-    expect(jobs).toHaveLength(3);
-    expect(jobs.find((job) => job.isLegacyFallback)).toMatchObject({
-      id: 5,
-      jobKey: 'legacy-5',
-      issue: 'Battery replacement',
-      receivedAmount: 800,
-      balanceDue: 0,
-      isDelivered: true,
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]).toMatchObject({
+      id: 21,
+      jobKey: 'repair-21',
+      customer_id: 6,
+      device_model: 'Pixel 7',
     });
-    expect(filterRepairJobs(jobs, { statusFilter: 'due', showAll: true })).toHaveLength(0);
-    expect(jobs.some((job) => job.customer_id === 6 && job.isLegacyFallback)).toBe(false);
-    expect(jobs.some((job) => job.customer_id === 7)).toBe(false);
-    expect(jobs.some((job) => job.customer_id === 8 && job.isLegacyFallback)).toBe(true);
   });
 
   it('shows only ten matching jobs by default and can reveal all older jobs', () => {

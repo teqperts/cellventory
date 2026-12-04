@@ -9,7 +9,7 @@ function isRepairPurpose(record) {
   return !purpose || purpose.includes('repair') || purpose.includes('service');
 }
 
-function withJobSummary(record, customer, isLegacyFallback, today) {
+function withJobSummary(record, customer, today) {
   const estimatedCost = parseFloat(record.estimated_cost) || 0;
   const advancePaid = parseFloat(record.advance_paid) || 0;
   const status = record.status || 'In Progress';
@@ -32,8 +32,7 @@ function withJobSummary(record, customer, isLegacyFallback, today) {
       Boolean(record.delivery_date) &&
       record.delivery_date < today &&
       status !== 'Delivered',
-    isLegacyFallback,
-    jobKey: `${isLegacyFallback ? 'legacy' : 'repair'}-${record.id}`,
+    jobKey: `repair-${record.id}`,
   };
 }
 
@@ -45,16 +44,6 @@ function compareNewestFirst(a, b) {
 
 export function buildRepairJobs(customers = [], repairs = [], today = new Date().toISOString().slice(0, 10)) {
   const customersById = new Map(customers.map((customer) => [String(customer.id), customer]));
-  const repairCustomerIds = new Set(
-    repairs
-      .filter(
-        (repair) =>
-          repair.customer_id != null &&
-          !isInquiry(repair) &&
-          isRepairPurpose(repair)
-      )
-      .map((repair) => String(repair.customer_id))
-  );
 
   const jobs = repairs
     .filter((repair) => !isInquiry(repair) && isRepairPurpose(repair))
@@ -65,33 +54,8 @@ export function buildRepairJobs(customers = [], repairs = [], today = new Date()
           name: repair.customer_name || '',
           phone: repair.customer_phone || '',
         };
-      return withJobSummary(repair, customer, false, today);
+      return withJobSummary(repair, customer, today);
     });
-
-  customers.forEach((customer) => {
-    if (repairCustomerIds.has(String(customer.id)) || isInquiry(customer) || !isRepairPurpose(customer)) {
-      return;
-    }
-
-    if (!customer.device_model && !customer.imei && !customer.notes) {
-      return;
-    }
-
-    jobs.push(
-      withJobSummary(
-        {
-          ...customer,
-          customer_id: customer.id,
-          device_model: customer.device_model || 'Device',
-          issue: customer.notes || '',
-          imei: customer.imei || '',
-        },
-        customer,
-        true,
-        today
-      )
-    );
-  });
 
   return jobs.sort(compareNewestFirst);
 }

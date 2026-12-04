@@ -242,153 +242,26 @@ export async function getDatabase() {
     );
   `);
 
-      // Migrate v1 -> v2 cleanly if legacy 'purpose' column exists on customers
-      let hasLegacyCols = false;
-      try {
-        await db.execAsync('SELECT purpose FROM customers LIMIT 0;');
-        hasLegacyCols = true;
-      } catch (e) {
-        hasLegacyCols = false;
-      }
-      if (hasLegacyCols) {
-        try {
-          await db.withTransactionAsync(async () => {
-            await db.execAsync(`
-              CREATE TABLE IF NOT EXISTS customers_v2 (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL,
-                phone TEXT NOT NULL,
-                alt_phone TEXT,
-                email TEXT,
-                address TEXT,
-                notes TEXT,
-                created_at TEXT,
-                updated_at TEXT
-              );
-              INSERT INTO customers_v2 (id, name, phone, alt_phone, email, address, notes, created_at, updated_at)
-              SELECT id, name, phone, alt_phone, email, address, notes, created_at, created_at
-              FROM customers
-              WHERE (purpose IS NULL OR (purpose NOT LIKE '%Inquiry%' AND purpose NOT LIKE '%Enquiry%'));
-              DROP TABLE customers;
-              ALTER TABLE customers_v2 RENAME TO customers;
-              CREATE INDEX IF NOT EXISTS idx_customers_phone ON customers(phone);
-            `);
-          });
-        } catch (e) {
-          // Ignore in mocked/fresh environments
-        }
-      }
+  // Ensure unique sync_id indexes exist on all 7 tables
+  for (const tableName of [
+    'items',
+    'customers',
+    'devices',
+    'enquiries',
+    'repairs',
+    'sales',
+    'inventory_movements',
+  ]) {
+    try {
+      await db.execAsync(
+        `CREATE UNIQUE INDEX IF NOT EXISTS idx_${tableName}_sync_id ON ${tableName}(sync_id);`
+      );
+    } catch (e) {}
+  }
 
-      // Ensure v2 columns exist on pre-existing repairs/sales tables if upgrading
-      for (const stmt of [
-        'ALTER TABLE repairs ADD COLUMN device_id INTEGER REFERENCES devices(id) ON DELETE SET NULL;',
-        'ALTER TABLE repairs ADD COLUMN enquiry_id INTEGER REFERENCES enquiries(id) ON DELETE SET NULL;',
-        'ALTER TABLE sales ADD COLUMN enquiry_id INTEGER REFERENCES enquiries(id) ON DELETE SET NULL;',
-        'ALTER TABLE sales ADD COLUMN notes TEXT;',
-        'ALTER TABLE enquiries DROP COLUMN enquiry_type;',
-      ]) {
-        try {
-          await db.execAsync(stmt);
-        } catch (e) {
-          // Column already exists
-        }
-      }
-
-      // Ensure audit & sync columns exist on all 7 tables when upgrading existing DBs
-      const syncAuditTables = [
-        'items',
-        'customers',
-        'devices',
-        'enquiries',
-        'repairs',
-        'sales',
-        'inventory_movements',
-      ];
-      for (const tableName of syncAuditTables) {
-        for (const colDef of [
-          'sync_id TEXT',
-          'created_on TEXT',
-          'created_by TEXT',
-          'updated_on TEXT',
-          'updated_by TEXT',
-        ]) {
-          try {
-            await db.execAsync(`ALTER TABLE ${tableName} ADD COLUMN ${colDef};`);
-          } catch (e) {
-            // Column already exists
-          }
-        }
-        try {
-          await db.execAsync(
-            `CREATE UNIQUE INDEX IF NOT EXISTS idx_${tableName}_sync_id ON ${tableName}(sync_id);`
-          );
-        } catch (e) {}
-      }
-
-      // Backfill sync_id and audit columns for existing rows
-      try {
-        await db.execAsync(`
-          UPDATE items SET
-            sync_id = COALESCE(sync_id, 'items-' || id || '-' || hex(randomblob(4))),
-            created_on = COALESCE(created_on, added_on, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-            created_by = COALESCE(created_by, 'local'),
-            updated_on = COALESCE(updated_on, added_on, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-            updated_by = COALESCE(updated_by, 'local')
-          WHERE sync_id IS NULL OR created_on IS NULL OR updated_on IS NULL;
-
-          UPDATE customers SET
-            sync_id = COALESCE(sync_id, 'customers-' || id || '-' || hex(randomblob(4))),
-            created_on = COALESCE(created_on, created_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-            created_by = COALESCE(created_by, 'local'),
-            updated_on = COALESCE(updated_on, updated_at, created_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-            updated_by = COALESCE(updated_by, 'local')
-          WHERE sync_id IS NULL OR created_on IS NULL OR updated_on IS NULL;
-
-          UPDATE devices SET
-            sync_id = COALESCE(sync_id, 'devices-' || id || '-' || hex(randomblob(4))),
-            created_on = COALESCE(created_on, created_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-            created_by = COALESCE(created_by, 'local'),
-            updated_on = COALESCE(updated_on, updated_at, created_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-            updated_by = COALESCE(updated_by, 'local')
-          WHERE sync_id IS NULL OR created_on IS NULL OR updated_on IS NULL;
-
-          UPDATE enquiries SET
-            sync_id = COALESCE(sync_id, 'enquiries-' || id || '-' || hex(randomblob(4))),
-            created_on = COALESCE(created_on, created_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-            created_by = COALESCE(created_by, 'local'),
-            updated_on = COALESCE(updated_on, updated_at, created_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-            updated_by = COALESCE(updated_by, 'local')
-          WHERE sync_id IS NULL OR created_on IS NULL OR updated_on IS NULL;
-
-          UPDATE repairs SET
-            sync_id = COALESCE(sync_id, 'repairs-' || id || '-' || hex(randomblob(4))),
-            created_on = COALESCE(created_on, created_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-            created_by = COALESCE(created_by, 'local'),
-            updated_on = COALESCE(updated_on, updated_at, created_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-            updated_by = COALESCE(updated_by, 'local')
-          WHERE sync_id IS NULL OR created_on IS NULL OR updated_on IS NULL;
-
-          UPDATE sales SET
-            sync_id = COALESCE(sync_id, 'sales-' || id || '-' || hex(randomblob(4))),
-            created_on = COALESCE(created_on, created_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-            created_by = COALESCE(created_by, 'local'),
-            updated_on = COALESCE(updated_on, created_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-            updated_by = COALESCE(updated_by, 'local')
-          WHERE sync_id IS NULL OR created_on IS NULL OR updated_on IS NULL;
-
-          UPDATE inventory_movements SET
-            sync_id = COALESCE(sync_id, 'movements-' || id || '-' || hex(randomblob(4))),
-            created_on = COALESCE(created_on, created_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-            created_by = COALESCE(created_by, 'local'),
-            updated_on = COALESCE(updated_on, created_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-            updated_by = COALESCE(updated_by, 'local')
-          WHERE sync_id IS NULL OR created_on IS NULL OR updated_on IS NULL;
-        `);
-      } catch (e) {}
-
-      try {
-        await db.execAsync('PRAGMA user_version = 2;');
-      } catch (e) {}
+  try {
+    await db.execAsync('PRAGMA user_version = 1;');
+  } catch (e) {}
 
   await db.withTransactionAsync(async () => {
     await db.execAsync(

@@ -120,35 +120,6 @@ export default function CustomersScreen() {
           }
         });
 
-        // Fallback to customer table legacy fields if no repairs exist in repairs table
-        if (custRepairs.length === 0 && (c.device_model || c.imei || c.notes)) {
-          const est = parseFloat(c.estimated_cost) || 0;
-          const rawAdv = parseFloat(c.advance_paid) || 0;
-          const isLegacyDelivered = c.status === 'Delivered';
-          const adv = isLegacyDelivered ? Math.max(est, rawAdv) : rawAdv;
-          if (!isInquiry) {
-            totalEst = est;
-            totalAdv = adv;
-            if (!isLegacyDelivered) {
-              const legacyItem = {
-                id: c.id,
-                device_model: c.device_model || 'Device',
-                status: c.status || 'In Progress',
-                delivery_date: c.delivery_date,
-                estimated_cost: est,
-                advance_paid: adv,
-                imei: c.imei || '',
-                issue: c.notes || '',
-              };
-              activeRepairs.push(legacyItem);
-              if (c.status === 'Ready for Delivery') hasReady = true;
-              if (c.delivery_date && c.delivery_date < today && c.delivery_date !== '') {
-                hasOverdue = true;
-              }
-            }
-          }
-        }
-
         const balanceDue = Math.max(0, totalEst - totalAdv);
 
         // Determine primary active repair / display device

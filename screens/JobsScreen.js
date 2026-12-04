@@ -86,7 +86,6 @@ export default function JobsScreen() {
     navigation.navigate('CustomerDetailsScreen', {
       customer: job.customer,
       repairId: job.id,
-      isLegacyFallback: job.isLegacyFallback,
     });
   };
 

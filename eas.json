@@ -16,16 +16,6 @@
         "buildType": "apk",
         "gradleCommand": ":app:assembleRelease -PreactNativeArchitectures=arm64-v8a"
       }
-    },
-    "production": {
-      "channel": "production",
-      "autoIncrement": true,
-      "env": {
-        "EXPO_PUBLIC_APP_VARIANT": "production"
-      }
     }
-  },
-  "submit": {
-    "production": {}
   }
 }

@@ -84,7 +84,7 @@ export async function createDatabaseSnapshot() {
   const currentUser = auth.currentUser;
 
   return {
-    version: '2.0.0',
+    version: '1.0.0',
     timestamp,
     shop_uid: currentUser ? currentUser.uid : null,
     shop_email: currentUser ? currentUser.email : null,
@@ -125,7 +125,7 @@ export async function uploadBackupToCloud(snapshot, shopId = null) {
   const latestRef = doc(firestore, 'shops', targetId, 'backups', 'latest');
 
   const manifest = {
-    version: snapshot?.version || '2.0.0',
+    version: snapshot?.version || '1.0.0',
     timestamp: snapshot.timestamp,
     shop_uid: snapshot?.shop_uid ?? currentUser.uid,
     shop_email: snapshot?.shop_email ?? currentUser.email ?? null,
@@ -365,27 +365,15 @@ export async function restoreDatabaseSnapshot(snapshot) {
     throw new Error('Invalid snapshot data.');
   }
 
-  const tableNames = ['items', 'customers', 'repairs', 'sales'];
+  const tableNames = ['items', 'customers', 'devices', 'enquiries', 'repairs', 'sales', 'inventory_movements'];
   for (const tableName of tableNames) {
     if (!Array.isArray(snapshot.data[tableName])) {
       throw new Error(`Invalid snapshot data: ${tableName} must be an array.`);
     }
   }
-  const devices = snapshot.data.devices ?? [];
-  if (!Array.isArray(devices)) {
-    throw new Error('Invalid snapshot data: devices must be an array.');
-  }
-  const enquiries = snapshot.data.enquiries ?? [];
-  if (!Array.isArray(enquiries)) {
-    throw new Error('Invalid snapshot data: enquiries must be an array.');
-  }
-  const inventoryMovements = snapshot.data.inventory_movements;
-  if (inventoryMovements !== undefined && !Array.isArray(inventoryMovements)) {
-    throw new Error('Invalid snapshot data: inventory_movements must be an array.');
-  }
-
+  const { items, customers, devices, enquiries, repairs, sales, inventory_movements: inventoryMovements } =
+    snapshot.data;
   const db = await getDatabase();
-  const { items, customers, repairs, sales } = snapshot.data;
   for (const repair of repairs) {
     if (repair.customer_id === undefined || repair.customer_id === null) {
       throw new Error('Invalid snapshot data: repair record is missing customer_id.');

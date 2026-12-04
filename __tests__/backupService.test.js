@@ -83,7 +83,7 @@ describe('BackupService', () => {
 
       const snapshot = await createDatabaseSnapshot();
 
-      expect(snapshot.version).toBe('2.0.0');
+      expect(snapshot.version).toBe('1.0.0');
       expect(snapshot.shop_uid).toBe('user_test_123');
       expect(snapshot.shop_email).toBe('owner@cellventory.com');
       expect(snapshot.stats).toEqual({
@@ -108,7 +108,7 @@ describe('BackupService', () => {
   describe('uploadBackupToCloud()', () => {
     it('uploads JSON to Firestore and caches metadata with dateKey', async () => {
       const sampleSnapshot = {
-        version: '2.0.0',
+        version: '1.0.0',
         timestamp: '2026-11-28T10:00:00.000Z',
         shop_uid: 'user_test_123',
         stats: { items_count: 5, customers_count: 10, repairs_count: 2, sales_count: 8 },
@@ -128,7 +128,7 @@ describe('BackupService', () => {
       expect(mockSetDoc).toHaveBeenCalledWith(
         { path: 'shops/user_test_123/backups/latest' },
         expect.objectContaining({
-          version: '2.0.0',
+          version: '1.0.0',
           timestamp: '2026-11-28T10:00:00.000Z',
           chunkCount: 1,
           payload: expect.any(String),
@@ -147,7 +147,7 @@ describe('BackupService', () => {
     it('chunks large snapshots across Firestore subcollection documents', async () => {
       const largeNote = 'x'.repeat(BACKUP_CHUNK_CHAR_LIMIT + 50);
       const largeSnapshot = {
-        version: '2.0.0',
+        version: '1.0.0',
         timestamp: '2026-11-28T10:00:00.000Z',
         shop_uid: 'user_test_123',
         stats: { items_count: 1 },
@@ -329,6 +329,9 @@ describe('BackupService', () => {
             },
           ],
           sales: [{ id: 40, item_name: 'Tempered Glass', quantity: 1, sold_price: 150, customer_id: 20 }],
+          devices: [],
+          enquiries: [],
+          inventory_movements: [],
         },
       };
 
@@ -350,14 +353,6 @@ describe('BackupService', () => {
         expect.arrayContaining(['1234', 0, 1, 1, '9998880000'])
       );
       expect(mockRunAsync).toHaveBeenCalledWith(
-        expect.stringContaining("'opening_baseline'"),
-        expect.arrayContaining([10, 'Samsung Battery', 2, 2, 10, expect.any(String)])
-      );
-      expect(mockRunAsync).toHaveBeenCalledWith(
-        expect.stringContaining("'sale'"),
-        expect.arrayContaining([null, 'Tempered Glass', -1, 40, expect.any(String)])
-      );
-      expect(mockRunAsync).toHaveBeenCalledWith(
         expect.stringContaining('INSERT INTO sales'),
         expect.arrayContaining([20])
       );
@@ -368,7 +363,7 @@ describe('BackupService', () => {
         restored_enquiries: 0,
         restored_repairs: 1,
         restored_sales: 1,
-        restored_movements: 2,
+        restored_movements: 0,
       });
     });
 
@@ -377,6 +372,8 @@ describe('BackupService', () => {
         data: {
           items: [{ id: 1, name: 'USB Cable', quantity: 4 }],
           customers: [],
+          devices: [],
+          enquiries: [],
           repairs: [],
           sales: [],
           inventory_movements: [
@@ -440,7 +437,7 @@ describe('BackupService', () => {
     it('rejects a non-array movement collection before starting a transaction', async () => {
       await expect(
         restoreDatabaseSnapshot({
-          data: { items: [], customers: [], repairs: [], sales: [], inventory_movements: {} },
+          data: { items: [], customers: [], devices: [], enquiries: [], repairs: [], sales: [], inventory_movements: {} },
         })
       ).rejects.toThrow('inventory_movements must be an array');
 
@@ -453,8 +450,11 @@ describe('BackupService', () => {
           data: {
             items: [],
             customers: [],
+            devices: [],
+            enquiries: [],
             repairs: [{ id: 1, device_model: 'Pixel' }],
             sales: [],
+            inventory_movements: [],
           },
         })
       ).rejects.toThrow('repair record is missing customer_id');
@@ -465,7 +465,7 @@ describe('BackupService', () => {
 
     it('resets sqlite_sequence for inventory_movements on restore', async () => {
       await restoreDatabaseSnapshot({
-        data: { items: [], customers: [], repairs: [], sales: [], inventory_movements: [] },
+        data: { items: [], customers: [], devices: [], enquiries: [], repairs: [], sales: [], inventory_movements: [] },
       });
 
       expect(mockRunAsync).toHaveBeenCalledWith(
@@ -495,7 +495,7 @@ describe('BackupService', () => {
 
     it('downloads and parses a single-document backup', async () => {
       const sampleSnapshot = {
-        version: '2.0.0',
+        version: '1.0.0',
         data: { items: [{ id: 1, name: 'Screen' }], customers: [], repairs: [], sales: [] },
       };
       mockGetDoc.mockResolvedValueOnce({
@@ -512,7 +512,7 @@ describe('BackupService', () => {
 
     it('reassembles multi-chunk backups from Firestore', async () => {
       const sampleSnapshot = {
-        version: '2.0.0',
+        version: '1.0.0',
         data: { items: [{ id: 2, name: 'Battery' }], customers: [], repairs: [], sales: [] },
       };
       const serialized = JSON.stringify(sampleSnapshot);

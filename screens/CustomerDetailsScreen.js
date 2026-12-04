@@ -133,60 +133,13 @@ export default function CustomerDetailsScreen({ route }) {
         setCustomer(route.params.customer);
       }
 
-      const fallbackSource = latestCust || route.params?.customer || customer;
-      const buildLegacyRepair = () => {
-        if (
-          !fallbackSource?.device_model &&
-          !fallbackSource?.imei &&
-          !fallbackSource?.purpose &&
-          !fallbackSource?.notes
-        ) {
-          return null;
-        }
-
-        const isCustInquiry =
-          (fallbackSource.purpose &&
-            (fallbackSource.purpose.toLowerCase().includes('inquiry') ||
-              fallbackSource.purpose.toLowerCase().includes('enquiry'))) ||
-          fallbackSource.status === 'Inquiry' ||
-          fallbackSource.status === 'Enquiry';
-
-        return {
-          id: fallbackSource.id || custId,
-          customer_id: custId,
-          device_model: fallbackSource.device_model || (isCustInquiry ? 'Device Inquiry' : 'Device'),
-          imei: fallbackSource.imei || '',
-          issue: fallbackSource.notes || '',
-          purpose:
-            fallbackSource.purpose || (isCustInquiry ? 'Inquiry / Quotation' : 'Repair / Service'),
-          status: isCustInquiry ? 'Inquiry' : fallbackSource.status || 'In Progress',
-          delivery_date: fallbackSource.delivery_date || '',
-          estimated_cost: fallbackSource.estimated_cost || 0,
-          advance_paid: fallbackSource.advance_paid || 0,
-          notes: fallbackSource.notes || '',
-          isLegacyFallback: true,
-          isInquiry: isCustInquiry,
-        };
-      };
-      const legacyRepair = buildLegacyRepair();
-
       if (isJobDetail) {
-        if (route.params?.isLegacyFallback) {
-          setRepairs(
-            legacyRepair && String(legacyRepair.id) === String(selectedRepairId)
-              ? [legacyRepair]
-              : []
-          );
-        } else {
-          const selectedRepair = deviceRepairs?.find(
-            (repair) => String(repair.id) === String(selectedRepairId)
-          );
-          setRepairs(selectedRepair ? [selectedRepair] : []);
-        }
-      } else if (deviceRepairs && deviceRepairs.length > 0) {
-        setRepairs(deviceRepairs);
+        const selectedRepair = deviceRepairs?.find(
+          (repair) => String(repair.id) === String(selectedRepairId)
+        );
+        setRepairs(selectedRepair ? [selectedRepair] : []);
       } else {
-        setRepairs(legacyRepair ? [legacyRepair] : []);
+        setRepairs(deviceRepairs || []);
       }
     } catch (e) {
       console.error('Error loading customer repairs:', e);
@@ -915,15 +868,13 @@ export default function CustomerDetailsScreen({ route }) {
                       )}
 
                       {/* Delete Device */}
-                      {!repair.isLegacyFallback && (
-                        <TouchableOpacity
-                          style={styles.deviceDeleteBtn}
-                          onPress={() => handleDeleteRepair(repair)}
-                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                        >
-                          <Feather name="trash-2" size={14} color={colors.textMuted} />
-                        </TouchableOpacity>
-                      )}
+                      <TouchableOpacity
+                        style={styles.deviceDeleteBtn}
+                        onPress={() => handleDeleteRepair(repair)}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      >
+                        <Feather name="trash-2" size={14} color={colors.textMuted} />
+                      </TouchableOpacity>
                     </>
                   )}
                 </View>
