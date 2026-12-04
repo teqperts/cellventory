@@ -140,24 +140,6 @@ export default function ShopProfileModal() {
     }
   };
 
-  const handleSwitchShop = () => {
-    Alert.alert(
-      'Switch Shop',
-      'To switch to another store account, sign out of your current session and sign in with the new store credentials.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Switch Shop (Sign Out)',
-          style: 'default',
-          onPress: () => {
-            setIsProfileModalOpen(false);
-            signOut(auth).catch((err) => console.error('Sign out error:', err));
-          },
-        },
-      ]
-    );
-  };
-
   const handleSignOut = () => {
     Alert.alert(
       'Sign Out',
@@ -471,24 +453,6 @@ export default function ShopProfileModal() {
                     ) : (
                       <Feather name="chevron-right" size={16} color={colors.textMuted} />
                     )}
-                  </TouchableOpacity>
-
-                  <View style={styles.rowDivider} />
-
-                  {/* Switch Shop Account */}
-                  <TouchableOpacity
-                    style={styles.settingRow}
-                    onPress={handleSwitchShop}
-                    activeOpacity={0.7}
-                  >
-                    <View style={[styles.settingIconBox, styles.switchIconBox]}>
-                      <Feather name="repeat" size={15} color={colors.primary} />
-                    </View>
-                    <View style={styles.settingTextCol}>
-                      <Text style={styles.settingTitle}>Switch Shop Account</Text>
-                      <Text style={styles.settingSub}>Sign in with another store login</Text>
-                    </View>
-                    <Feather name="chevron-right" size={16} color={colors.textMuted} />
                   </TouchableOpacity>
 
                   <View style={styles.rowDivider} />
@@ -848,9 +812,6 @@ const styles = StyleSheet.create({
   },
   updateIconBox: {
     backgroundColor: colors.surfaceElevated,
-  },
-  switchIconBox: {
-    backgroundColor: colors.surfaceSubtle,
   },
   signOutIconBox: {
     backgroundColor: colors.outOfStockBg,
