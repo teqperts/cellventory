@@ -46,6 +46,53 @@ service cloud.firestore {
         && data.users[request.auth.uid].status == 'active';
     }
 
+    function hasActiveSubscriptionData(data) {
+      return 'subscription' in data
+        && data.subscription is map
+        && (
+          (data.subscription.status == 'trialing'
+            && data.subscription.trialEndsAt is timestamp
+            && request.time <= data.subscription.trialEndsAt)
+          || (data.subscription.status == 'active'
+            && data.subscription.currentPeriodEnd is timestamp
+            && request.time <= data.subscription.currentPeriodEnd)
+        );
+    }
+
+    function isValidInitialTrialSubscription(sub) {
+      return sub is map
+        && sub.keys().hasAll(['plan', 'status', 'trialStartsAt', 'trialEndsAt', 'maxStaffSeats', 'updatedAt'])
+        && sub.keys().hasOnly([
+          'plan',
+          'status',
+          'trialStartsAt',
+          'trialEndsAt',
+          'currentPeriodStart',
+          'currentPeriodEnd',
+          'maxStaffSeats',
+          'updatedAt'
+        ])
+        && sub.plan == 'trial'
+        && sub.status == 'trialing'
+        && sub.maxStaffSeats == 1
+        && sub.trialStartsAt == request.time
+        && sub.trialEndsAt is timestamp
+        && sub.trialEndsAt >= request.time
+        && sub.trialEndsAt <= request.time + duration.value(14, 'd') + duration.value(5, 'm')
+        && sub.updatedAt == request.time;
+    }
+
+    function withinStaffSeatLimit(nextData, currentData) {
+      return 'subscription' in currentData
+        && currentData.subscription is map
+        && currentData.subscription.maxStaffSeats is int
+        && (
+          (nextData.memberUids is list ? nextData.memberUids.size() : 0)
+          + (nextData.invitedEmails is list ? nextData.invitedEmails.size() : 0)
+          - 1
+        ) <= currentData.subscription.maxStaffSeats;
+    }
+
     match /deviceBindings/{uid} {
       allow read: if isGoogleUser() && request.auth.uid == uid;
       allow create: if isGoogleUser()
@@ -130,7 +177,7 @@ service cloud.firestore {
       allow update: if isGoogleUser()
         && resource != null
         && (
-          // Approved owner bootstrapping their initial users/memberUids or managing shop
+          // Approved owner bootstrapping their initial users/memberUids/trial or managing shop
           (
             resource.data.status == 'approved'
             && request.resource.data.status == 'approved'
@@ -138,6 +185,17 @@ service cloud.firestore {
             && (
               request.auth.uid == shopId
               || isShopOwnerData(resource.data)
+            )
+            && (
+              !request.resource.data.diff(resource.data).affectedKeys().hasAny(['subscription'])
+              || (
+                !('subscription' in resource.data)
+                && isValidInitialTrialSubscription(request.resource.data.subscription)
+              )
+            )
+            && (
+              !request.resource.data.diff(resource.data).affectedKeys().hasAny(['invitedEmails'])
+              || withinStaffSeatLimit(request.resource.data, resource.data)
             )
           )
           // Active staff or owner updating backup reference
@@ -181,10 +239,14 @@ service cloud.firestore {
       allow delete: if false;
 
       match /backups/{backupId} {
-        allow read, write: if isGoogleUser() && hasActiveMembership(shopId);
+        allow read, write: if isGoogleUser()
+          && hasActiveMembership(shopId)
+          && hasActiveSubscriptionData(getShopData(shopId));
 
         match /chunks/{chunkId} {
-          allow read, write: if isGoogleUser() && hasActiveMembership(shopId);
+          allow read, write: if isGoogleUser()
+            && hasActiveMembership(shopId)
+            && hasActiveSubscriptionData(getShopData(shopId));
         }
       }
 
@@ -199,7 +261,8 @@ service cloud.firestore {
             'sales',
             'inventory_movements'
           ]
-          && hasActiveMembership(shopId);
+          && hasActiveMembership(shopId)
+          && hasActiveSubscriptionData(getShopData(shopId));
       }
     }
 

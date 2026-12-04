@@ -81,6 +81,12 @@ describe('ShopMembershipService', () => {
             users: {
               'staff-uid': { role: 'staff', status: 'active' },
             },
+            subscription: {
+              plan: 'trial',
+              status: 'trialing',
+              trialEndsAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
+              maxStaffSeats: 1,
+            },
           },
         },
       ])
@@ -114,6 +120,33 @@ describe('ShopMembershipService', () => {
 
     const result = await resolveUserShopAccess(staffUser);
     expect(result.status).toBe('revoked');
+  });
+
+  it('returns subscription-expired when the shop subscription has expired', async () => {
+    getDocs.mockResolvedValueOnce(
+      makeQuerySnap([
+        {
+          id: 'shop-123',
+          data: {
+            name: 'Teqperts Mobile',
+            status: 'approved',
+            memberUids: ['staff-uid'],
+            users: {
+              'staff-uid': { role: 'staff', status: 'active' },
+            },
+            subscription: {
+              plan: 'trial',
+              status: 'trialing',
+              trialEndsAt: Date.now() - 1000,
+              maxStaffSeats: 1,
+            },
+          },
+        },
+      ])
+    );
+
+    const result = await resolveUserShopAccess(staffUser);
+    expect(result.status).toBe('subscription-expired');
   });
 
   it('automatically claims a pending email grant on Google sign-in as staff without creating shops/{uid}', async () => {

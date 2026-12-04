@@ -63,6 +63,8 @@ function getRevocationAlertMessage(code) {
     case 'auth/registration-unverified':
     case 'auth/registration-required':
       return 'An internet connection is required to verify shop approval before using the app.';
+    case 'auth/subscription-expired':
+      return 'Your shop subscription has expired. Please renew your plan to continue using Cellventory.';
     default:
       return 'Your store session is no longer valid. Please sign in again.';
   }
@@ -102,9 +104,11 @@ export default function App() {
         shopId: shopMeta.shopId || gate.shopId || null,
         shopName: shopMeta.shopName || gate.shopName || null,
         role: shopMeta.role || gate.role || null,
+        subscriptionExpiresAtMs:
+          shopMeta.subscriptionExpiresAtMs ?? gate.subscription?.expiresAtMs ?? null,
       });
     },
-    [gate.shopId, gate.shopName, gate.role]
+    [gate.shopId, gate.shopName, gate.role, gate.subscription]
   );
 
   const refreshAuthGate = useCallback(async (firebaseUser = auth.currentUser) => {
@@ -142,6 +146,7 @@ export default function App() {
         shopId: access.shopId,
         shopName: access.shopName,
         role: access.role,
+        subscriptionExpiresAtMs: access.subscription?.expiresAtMs ?? null,
       });
       if (currentVersion !== authStateVersionRef.current) return false;
 
@@ -172,6 +177,7 @@ export default function App() {
               shopName: access.shopName,
               role: access.role,
               request: access.request,
+              subscription: access.subscription || null,
             }
           : {
               status: 'error',
@@ -365,11 +371,16 @@ export default function App() {
         onSignOut={handleSignOut}
       />
     );
-  } else if (['pending', 'rejected', 'revoked', 'error'].includes(gate.status)) {
+  } else if (
+    ['pending', 'rejected', 'revoked', 'subscription-expired', 'error'].includes(gate.status)
+  ) {
     content = (
       <RegistrationStatusScreen
         email={gate.user?.email}
         status={gate.status}
+        shopName={gate.shopName}
+        role={gate.role}
+        subscription={gate.subscription}
         errorMessage={gate.errorMessage}
         onRefresh={() => refreshAuthGate(auth.currentUser)}
         onSignOut={handleSignOut}
@@ -383,6 +394,7 @@ export default function App() {
         registeredShopName={gate.shopName || gate.request?.shopName}
         shopId={gate.shopId}
         userRole={gate.role}
+        subscription={gate.subscription}
         syncStatus={syncState.status}
         lastSyncedAt={syncState.lastSyncedAt}
         onSyncNow={syncNow}

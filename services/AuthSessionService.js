@@ -76,7 +76,14 @@ async function deleteTrustRaw(key) {
 export async function recordVerifiedSession(
   uid,
   nowMs = Date.now(),
-  { deviceBindingVerified = false, registrationApproved = false, shopId = null, shopName = null, role = null } = {}
+  {
+    deviceBindingVerified = false,
+    registrationApproved = false,
+    shopId = null,
+    shopName = null,
+    role = null,
+    subscriptionExpiresAtMs = null,
+  } = {}
 ) {
   if (!uid) return null;
   const previousRecord = await getVerifiedSessionRecord(uid);
@@ -92,6 +99,11 @@ export async function recordVerifiedSession(
   const resolvedShopId = shopId || previousRecord?.shopId || null;
   const resolvedShopName = shopName || previousRecord?.shopName || null;
   const resolvedRole = role || previousRecord?.role || null;
+  const resolvedSubscriptionExpiresAtMs = Number.isFinite(subscriptionExpiresAtMs)
+    ? subscriptionExpiresAtMs
+    : Number.isFinite(previousRecord?.subscriptionExpiresAtMs)
+      ? previousRecord.subscriptionExpiresAtMs
+      : null;
   const payload = {
     uid,
     lastVerifiedAt: clockMovedBackwards ? previousRecord.lastVerifiedAt : nowMs,
@@ -101,6 +113,9 @@ export async function recordVerifiedSession(
     ...(resolvedShopId ? { shopId: resolvedShopId } : {}),
     ...(resolvedShopName ? { shopName: resolvedShopName } : {}),
     ...(resolvedRole ? { role: resolvedRole } : {}),
+    ...(Number.isFinite(resolvedSubscriptionExpiresAtMs)
+      ? { subscriptionExpiresAtMs: resolvedSubscriptionExpiresAtMs }
+      : {}),
   };
   await writeTrustRaw(getTrustStorageKey(uid), JSON.stringify(payload)).catch((e) => {
     console.warn('Failed to store verified session timestamp:', e?.message || e);
@@ -164,6 +179,13 @@ export async function evaluateOfflineGrace(uid, nowMs = Date.now()) {
     return { allowed: false, reason: 'auth/offline-grace-expired' };
   }
 
+  if (
+    Number.isFinite(record.subscriptionExpiresAtMs) &&
+    nowMs > record.subscriptionExpiresAtMs + MAX_OFFLINE_GRACE_MS
+  ) {
+    return { allowed: false, reason: 'auth/subscription-expired' };
+  }
+
   // Advance monotonic lastSeenAt watermark
   if (nowMs > lastSeenAt) {
     const updated = {
@@ -193,7 +215,16 @@ let activeVerificationPromise = null;
  */
 export async function verifyActiveSession(
   authInstance = auth,
-  { onRevoked, nowMs, forceDeviceCheck = false, registrationApproved = false, shopId = null, shopName = null, role = null } = {}
+  {
+    onRevoked,
+    nowMs,
+    forceDeviceCheck = false,
+    registrationApproved = false,
+    shopId = null,
+    shopName = null,
+    role = null,
+    subscriptionExpiresAtMs = null,
+  } = {}
 ) {
   const currentUser = authInstance?.currentUser;
   if (!currentUser) {
@@ -234,6 +265,7 @@ export async function verifyActiveSession(
         shopId,
         shopName,
         role,
+        subscriptionExpiresAtMs,
       });
       return { status: 'valid', lastVerifiedAt: checkTimeMs };
     } catch (err) {

@@ -12,6 +12,11 @@ import {
 import { firestore } from '../config/firebase';
 import { evaluateOfflineGrace, getVerifiedSessionRecord } from './AuthSessionService';
 import { getRegistrationRequestStatus, isGoogleAuthUser } from './RegistrationService';
+import {
+  buildInitialTrialSubscription,
+  canAddStaffSeat,
+  evaluateSubscription,
+} from './SubscriptionService';
 
 const SHOPS_COLLECTION = 'shops';
 
@@ -174,13 +179,23 @@ async function bootstrapApprovedOwnerShop(user, request) {
       return { status: 'revoked', membership: existingMember };
     }
     if (existingMember?.status === 'active' && (shopData?.memberUids || []).includes(user.uid)) {
+      let resolvedSubscription = shopData?.subscription;
+      if (!resolvedSubscription) {
+        resolvedSubscription = buildInitialTrialSubscription();
+        transaction.update(shopRef, {
+          subscription: resolvedSubscription,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      const subscription = evaluateSubscription(resolvedSubscription);
       return {
-        status: 'approved',
+        status: subscription.isActive ? 'approved' : 'subscription-expired',
         shopId,
         shopName: shopData?.name || shopName,
         role: existingMember.role || 'owner',
         membership: existingMember,
         request,
+        subscription,
       };
     }
 
@@ -199,19 +214,27 @@ async function bootstrapApprovedOwnerShop(user, request) {
       [user.uid]: memberPayload,
     };
 
-    transaction.update(shopRef, {
+    const initialTrial = shopData?.subscription || buildInitialTrialSubscription();
+    const updatePayload = {
       users: nextUsers,
       memberUids: addUnique(shopData?.memberUids, user.uid),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (!shopData?.subscription) {
+      updatePayload.subscription = initialTrial;
+    }
 
+    transaction.update(shopRef, updatePayload);
+
+    const subscription = evaluateSubscription(initialTrial);
     return {
-      status: 'approved',
+      status: subscription.isActive ? 'approved' : 'subscription-expired',
       shopId,
       shopName: shopData?.name || shopName,
       role: 'owner',
       membership: memberPayload,
       request,
+      subscription,
     };
   });
 }
@@ -236,12 +259,17 @@ export async function resolveUserShopAccess(user, nowMs = Date.now()) {
         return { status: 'revoked', membership: member };
       }
       if (member?.status === 'active' && data?.status === 'approved') {
+        if (!data?.subscription && member.role === 'owner') {
+          return await bootstrapApprovedOwnerShop(user, data);
+        }
+        const subscription = evaluateSubscription(data?.subscription, nowMs);
         return {
-          status: 'approved',
+          status: subscription.isActive ? 'approved' : 'subscription-expired',
           shopId,
           shopName: data?.name || 'Cellventory Store',
           role: member.role === 'owner' ? 'owner' : 'staff',
           membership: member,
+          subscription,
         };
       }
     }
@@ -335,6 +363,15 @@ export async function grantShopAccessByEmail({ shopId, shopName, email, ownerUid
     const caller = shopData?.users?.[ownerUid];
     if (caller && (caller.role !== 'owner' || caller.status !== 'active')) {
       throw createMembershipError('membership/owner-required', 'Only the shop owner can grant access.');
+    }
+    const alreadyInvited = Boolean(
+      shopData?.invites?.[normalizedEmail]?.status === 'pending'
+    );
+    if (!alreadyInvited && !canAddStaffSeat(shopData)) {
+      throw createMembershipError(
+        'membership/seat-limit-reached',
+        'Staff seat limit reached for your current plan. Upgrade your plan or remove an existing member to invite more staff.'
+      );
     }
     const nextInvites = {
       ...(shopData?.invites || {}),

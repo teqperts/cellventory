@@ -25,7 +25,7 @@ import {
 } from '../services/ShopMembershipService';
 
 export default function TeamManagementModal({ visible, onClose }) {
-  const { shopId, shopName } = useShop();
+  const { shopId, shopName, subscription } = useShop();
   const [emailInput, setEmailInput] = useState('');
   const [members, setMembers] = useState([]);
   const [invites, setInvites] = useState([]);
@@ -129,6 +129,11 @@ export default function TeamManagementModal({ visible, onClose }) {
     );
   };
 
+  const activeStaffCount = members.filter((m) => m.role !== 'owner').length;
+  const usedSeats = activeStaffCount + invites.length;
+  const maxStaffSeats = subscription?.maxStaffSeats ?? 1;
+  const seatLimitReached = usedSeats >= maxStaffSeats;
+
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <TouchableWithoutFeedback onPress={onClose}>
@@ -139,7 +144,7 @@ export default function TeamManagementModal({ visible, onClose }) {
                 <View style={styles.titleArea}>
                   <Text style={styles.modalTitle}>Manage Shop Team</Text>
                   <Text style={styles.modalSub}>
-                    Grant staff access using their Google email ID
+                    Staff seats: {usedSeats} / {maxStaffSeats} used
                   </Text>
                 </View>
                 <TouchableOpacity style={styles.closeBtn} onPress={onClose} accessibilityLabel="Close">
@@ -162,9 +167,9 @@ export default function TeamManagementModal({ visible, onClose }) {
                   />
                   {!!error && <Text style={styles.errorText}>{error}</Text>}
                   <TouchableOpacity
-                    style={[styles.grantBtn, submitting && styles.btnDisabled]}
+                    style={[styles.grantBtn, (submitting || seatLimitReached) && styles.btnDisabled]}
                     onPress={handleGrantAccess}
-                    disabled={submitting}
+                    disabled={submitting || seatLimitReached}
                     activeOpacity={0.8}
                   >
                     {submitting ? (
@@ -172,7 +177,9 @@ export default function TeamManagementModal({ visible, onClose }) {
                     ) : (
                       <>
                         <Feather name="user-plus" size={14} color={colors.textInverse} style={{ marginRight: 6 }} />
-                        <Text style={styles.grantBtnText}>Grant Shop Access</Text>
+                        <Text style={styles.grantBtnText}>
+                          {seatLimitReached ? 'Staff Seat Limit Reached' : 'Grant Shop Access'}
+                        </Text>
                       </>
                     )}
                   </TouchableOpacity>

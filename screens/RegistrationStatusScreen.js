@@ -11,6 +11,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { borderRadius, colors, shadows } from '../constants/theme';
+import { getPlanLabel } from '../services/SubscriptionService';
 
 const STATUS_CONTENT = {
   pending: {
@@ -28,6 +29,11 @@ const STATUS_CONTENT = {
     title: 'Shop access revoked',
     description: 'Your access to this shop has been removed by the shop owner. Contact your shop owner if this is unexpected.',
   },
+  'subscription-expired': {
+    icon: 'credit-card',
+    title: 'Subscription expired',
+    description: 'Your shop subscription has expired. Renew your plan to restore cloud sync and access. Your local shop data is safe.',
+  },
   error: {
     icon: 'wifi-off',
     title: 'Could not verify access',
@@ -38,12 +44,33 @@ const STATUS_CONTENT = {
 export default function RegistrationStatusScreen({
   email,
   status = 'pending',
+  shopName,
+  role,
+  subscription,
   errorMessage,
   onRefresh,
   onSignOut,
 }) {
   const [refreshing, setRefreshing] = useState(false);
   const content = STATUS_CONTENT[status] || STATUS_CONTENT.pending;
+
+  let resolvedDescription = errorMessage || content.description;
+  if (!errorMessage && status === 'subscription-expired') {
+    const planLabel = getPlanLabel(subscription?.plan);
+    const expiryDate = subscription?.expiresAtMs
+      ? new Date(subscription.expiresAtMs).toLocaleDateString()
+      : null;
+    const shopLabel = shopName ? `"${shopName}"` : 'your shop';
+    if (role === 'staff') {
+      resolvedDescription = `The ${planLabel} subscription for ${shopLabel}${
+        expiryDate ? ` expired on ${expiryDate}` : ' has expired'
+      }. Ask your shop owner to renew the plan.`;
+    } else {
+      resolvedDescription = `Your ${planLabel} for ${shopLabel}${
+        expiryDate ? ` expired on ${expiryDate}` : ' has expired'
+      }. Renew your subscription to restore access and cloud sync. Your local shop data is safe.`;
+    }
+  }
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -63,7 +90,7 @@ export default function RegistrationStatusScreen({
             <Feather name={content.icon} size={23} color={colors.primary} />
           </View>
           <Text style={styles.title}>{content.title}</Text>
-          <Text style={styles.description}>{errorMessage || content.description}</Text>
+          <Text style={styles.description}>{resolvedDescription}</Text>
           {!!email && <Text style={styles.email}>{email}</Text>}
           <TouchableOpacity
             accessibilityRole="button"

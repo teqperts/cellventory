@@ -27,6 +27,7 @@ import {
   restoreDatabaseSnapshot,
   uploadBackupToCloud,
 } from '../services/BackupService';
+import { getPlanLabel } from '../services/SubscriptionService';
 import TeamManagementModal from './TeamManagementModal';
 
 export default function ShopProfileModal() {
@@ -36,6 +37,7 @@ export default function ShopProfileModal() {
     userEmail,
     userRole,
     isOwner,
+    subscription,
     syncStatus,
     triggerSyncNow,
     isProfileModalOpen,
@@ -273,6 +275,43 @@ export default function ShopProfileModal() {
                     </View>
                   </View>
                 </View>
+
+                {/* Subscription & Plan Card */}
+                {subscription && (
+                  <View style={styles.subscriptionCard}>
+                    <View style={styles.backupHeaderRow}>
+                      <View style={styles.backupHeaderLeft}>
+                        <Feather
+                          name="award"
+                          size={16}
+                          color={subscription.isExpiringSoon ? '#D97706' : '#059669'}
+                          style={{ marginRight: 6 }}
+                        />
+                        <Text style={styles.backupTitle}>{getPlanLabel(subscription.plan)}</Text>
+                      </View>
+                      <View
+                        style={[
+                          styles.activePill,
+                          subscription.isExpiringSoon && styles.expiringSoonPill,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.activePillText,
+                            subscription.isExpiringSoon && styles.expiringSoonPillText,
+                          ]}
+                        >
+                          {subscription.daysRemaining}d left
+                        </Text>
+                      </View>
+                    </View>
+                    <Text style={styles.backupScheduleText}>
+                      {subscription.expiresAtMs
+                        ? `Valid until ${new Date(subscription.expiresAtMs).toLocaleDateString()} • Up to ${subscription.maxStaffSeats} staff seat${subscription.maxStaffSeats === 1 ? '' : 's'}`
+                        : `Up to ${subscription.maxStaffSeats} staff seat${subscription.maxStaffSeats === 1 ? '' : 's'}`}
+                    </Text>
+                  </View>
+                )}
 
                 {/* Cloud Backup & Safety Card */}
                 <View style={styles.backupCard}>
@@ -615,6 +654,21 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.md,
     padding: 12,
     marginBottom: 14,
+  },
+  subscriptionCard: {
+    backgroundColor: colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: borderRadius.md,
+    padding: 12,
+    marginBottom: 12,
+  },
+  expiringSoonPill: {
+    backgroundColor: '#FEF3C7',
+    borderColor: '#F59E0B',
+  },
+  expiringSoonPillText: {
+    color: '#B45309',
   },
   backupHeaderRow: {
     flexDirection: 'row',
