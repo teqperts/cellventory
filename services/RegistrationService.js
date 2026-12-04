@@ -46,16 +46,14 @@ export async function getRegistrationRequestStatus(user, nowMs = Date.now()) {
     }
 
     const data = snapshot.data();
-    const resolvedStatus =
-      data?.status || (data?.ownerUid === user.uid ? 'approved' : null);
-    if (!VALID_REQUEST_STATUSES.has(resolvedStatus)) {
+    if (!VALID_REQUEST_STATUSES.has(data?.status)) {
       throw createRegistrationError(
         'registration/invalid-status',
         'The access request has an invalid approval status.'
       );
     }
 
-    return { status: resolvedStatus, request: { ...data, status: resolvedStatus } };
+    return { status: data.status, request: data };
   } catch (error) {
     if (!isTransientFirestoreError(error)) {
       throw error;

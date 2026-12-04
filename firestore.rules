@@ -132,10 +132,7 @@ service cloud.firestore {
         && (
           // Approved owner bootstrapping their initial users/memberUids or managing shop
           (
-            (
-              resource.data.status == 'approved'
-              || (request.auth.uid == shopId && !('status' in resource.data))
-            )
+            resource.data.status == 'approved'
             && request.resource.data.status == 'approved'
             && request.resource.data.ownerUid == resource.data.ownerUid
             && (
