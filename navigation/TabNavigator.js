@@ -6,7 +6,7 @@ import { colors, shadows } from '../constants/theme';
 import CustomersWrapped from '../screens/wrapped/CustomersWrapped';
 import HomeWrapped from '../screens/wrapped/HomeWrapped';
 import InventoryWrapped from '../screens/wrapped/InventoryWrapped';
-import JobsWrapped from '../screens/wrapped/JobsWrapped';
+import RepairsWrapped from '../screens/wrapped/RepairsWrapped';
 
 const Tab = createBottomTabNavigator();
 
@@ -56,8 +56,8 @@ export default function TabNavigator() {
         }}
       />
       <Tab.Screen
-        name="Jobs"
-        component={JobsWrapped}
+        name="Repairs"
+        component={RepairsWrapped}
         options={{
           tabBarIcon: ({ color, focused }) => (
             <Ionicons name={focused ? 'construct' : 'construct-outline'} size={21} color={color} />

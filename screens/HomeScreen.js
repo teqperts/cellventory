@@ -402,13 +402,13 @@ export default function HomeScreen() {
               highlight={stats.dueToday > 0}
               highlightColor={colors.lowStock}
               highlightBg={colors.lowStockBg}
-              onPress={() => navigation.navigate('Jobs')}
+              onPress={() => navigation.navigate('Repairs')}
             />
             <StatBox
               label="In Progress"
               value={stats.inProgress}
               icon="tool"
-              onPress={() => navigation.navigate('Jobs')}
+              onPress={() => navigation.navigate('Repairs')}
             />
             <StatBox
               label="Low Stock"
@@ -473,8 +473,8 @@ export default function HomeScreen() {
                 Deliveries & Pickups Today ({todayDeliveries.length})
               </Text>
             </View>
-            <TouchableOpacity onPress={() => navigation.navigate('Jobs')}>
-              <Text style={styles.seeAllText}>View All Jobs →</Text>
+            <TouchableOpacity onPress={() => navigation.navigate('Repairs')}>
+              <Text style={styles.seeAllText}>View All Repairs →</Text>
             </TouchableOpacity>
           </View>
 

@@ -5,7 +5,7 @@ const MAX_RECENT_SEARCHES = 8;
 
 export const SEARCH_SCOPES = [
   { id: 'all', label: 'All', icon: 'layers' },
-  { id: 'repairs', label: 'Jobs', icon: 'tool' },
+  { id: 'repairs', label: 'Repairs', icon: 'tool' },
   { id: 'enquiries', label: 'Enquiries', icon: 'help-circle' },
   { id: 'customers', label: 'Customers', icon: 'users' },
   { id: 'items', label: 'Inventory', icon: 'package' },
