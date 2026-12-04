@@ -1,6 +1,6 @@
 import { Feather } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -19,6 +19,7 @@ import CustomerModal from '../components/CustomerModal';
 import EmptyState from '../components/EmptyState';
 import FilterChipBar from '../components/FilterChipBar';
 import IMEIScannerModal from '../components/IMEIScannerModal';
+import PaginationFooter from '../components/PaginationFooter';
 import RepairCard from '../components/RepairCard';
 import SearchBar from '../components/SearchBar';
 import SearchResultsMeta from '../components/SearchResultsMeta';
@@ -30,6 +31,7 @@ import {
   updateRepairStatus,
 } from '../database/Helper';
 import { formatINR } from '../utils/customers';
+import { usePagination } from '../utils/pagination';
 import {
   buildRepairJobs,
   computeRepairSummary,
@@ -70,7 +72,6 @@ export default function RepairsScreen() {
   const [search, setSearch] = useState('');
   const [activeFilter, setActiveFilter] = useState('all');
   const [sortBy, setSortBy] = useState('newest');
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [scannerVisible, setScannerVisible] = useState(false);
@@ -99,11 +100,6 @@ export default function RepairsScreen() {
     }, [loadData, dataVersion])
   );
 
-  // Reset pagination to latest 10 whenever search, filter, or sort changes
-  useEffect(() => {
-    setVisibleCount(PAGE_SIZE);
-  }, [search, activeFilter, sortBy]);
-
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await loadData();
@@ -122,13 +118,14 @@ export default function RepairsScreen() {
     [repairs, search, activeFilter, sortBy]
   );
 
-  const visibleRepairs = useMemo(
-    () => matchingRepairs.slice(0, visibleCount),
-    [matchingRepairs, visibleCount]
-  );
-
-  const remainingCount = Math.max(0, matchingRepairs.length - visibleRepairs.length);
-  const nextBatchCount = Math.min(PAGE_SIZE, remainingCount);
+  const {
+    visibleItems: visibleRepairs,
+    loadMore: loadMoreRepairs,
+    reset: resetRepairsPage,
+  } = usePagination(matchingRepairs, {
+    pageSize: PAGE_SIZE,
+    resetDeps: [search, activeFilter, sortBy],
+  });
 
   const filterChips = useMemo(
     () =>
@@ -261,43 +258,16 @@ export default function RepairsScreen() {
     setActiveFilter((current) => (current === filterId ? 'all' : filterId));
   };
 
-  const renderFooter = () => {
-    if (matchingRepairs.length === 0) return null;
-
-    if (remainingCount === 0 && visibleCount <= PAGE_SIZE) {
-      return null;
-    }
-
-    return (
-      <View style={styles.paginationFooter}>
-        {remainingCount > 0 && (
-          <TouchableOpacity
-            style={styles.nextButton}
-            onPress={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
-            activeOpacity={0.8}
-            accessibilityRole="button"
-            accessibilityLabel={`Load next ${nextBatchCount} repairs`}
-          >
-            <Text style={styles.nextButtonText}>
-              Next {nextBatchCount} Repairs ({remainingCount} remaining)
-            </Text>
-            <Feather name="chevron-down" size={15} color={colors.textInverse} />
-          </TouchableOpacity>
-        )}
-
-        {visibleCount > PAGE_SIZE && (
-          <TouchableOpacity
-            style={styles.resetPageBtn}
-            onPress={() => setVisibleCount(PAGE_SIZE)}
-            activeOpacity={0.75}
-            accessibilityRole="button"
-          >
-            <Text style={styles.resetPageText}>Back to Latest 10</Text>
-          </TouchableOpacity>
-        )}
-      </View>
-    );
-  };
+  const renderFooter = () => (
+    <PaginationFooter
+      visibleCount={visibleRepairs.length}
+      totalCount={matchingRepairs.length}
+      pageSize={PAGE_SIZE}
+      itemLabel="Repair"
+      onLoadMore={loadMoreRepairs}
+      onReset={resetRepairsPage}
+    />
+  );
 
   return (
     <View style={styles.container}>
@@ -599,37 +569,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: layout.screenPaddingH,
     paddingBottom: 95,
     flexGrow: 1,
-  },
-  paginationFooter: {
-    alignItems: 'center',
-    paddingTop: 6,
-    paddingBottom: 12,
-    gap: 10,
-  },
-  nextButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: colors.primary,
-    paddingVertical: 11,
-    paddingHorizontal: 18,
-    borderRadius: borderRadius.full,
-    ...shadows.card,
-  },
-  nextButtonText: {
-    fontSize: 12.5,
-    fontWeight: '800',
-    color: colors.textInverse,
-  },
-  resetPageBtn: {
-    paddingVertical: 4,
-    paddingHorizontal: 10,
-  },
-  resetPageText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.textSecondary,
   },
   centered: {
     flex: 1,

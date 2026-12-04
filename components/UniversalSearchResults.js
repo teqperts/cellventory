@@ -4,7 +4,11 @@ import { FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native
 
 import { borderRadius, colors, layout, shadows } from '../constants/theme';
 import { formatIMEI } from '../utils/imei';
+import { usePagination } from '../utils/pagination';
 import { normalizeDigits } from '../utils/universalSearch';
+import PaginationFooter from './PaginationFooter';
+
+const PAGE_SIZE = 10;
 
 const ENTITY_META = {
   open_repair: {
@@ -202,6 +206,14 @@ export default function UniversalSearchResults({
 }) {
   const digits = normalizeDigits(query);
   const canQuickCreate = digits.length >= 10;
+  const {
+    visibleItems: visibleResults,
+    loadMore: loadMoreResults,
+    reset: resetResultsPage,
+  } = usePagination(results, {
+    pageSize: PAGE_SIZE,
+    resetDeps: [query, results],
+  });
 
   const renderItem = ({ item: entry }) => {
     const meta = ENTITY_META[entry.priorityTier] || ENTITY_META.item;
@@ -279,11 +291,21 @@ export default function UniversalSearchResults({
 
   return (
     <FlatList
-      data={results}
+      data={visibleResults}
       keyExtractor={(item) => item.uid}
       renderItem={renderItem}
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={styles.listContent}
+      ListFooterComponent={
+        <PaginationFooter
+          visibleCount={visibleResults.length}
+          totalCount={results.length}
+          pageSize={PAGE_SIZE}
+          itemLabel="Result"
+          onLoadMore={loadMoreResults}
+          onReset={resetResultsPage}
+        />
+      }
       ListEmptyComponent={
         <View style={styles.emptyBox}>
           <Feather name="search" size={32} color={colors.textMuted} style={{ marginBottom: 10 }} />

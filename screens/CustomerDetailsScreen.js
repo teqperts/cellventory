@@ -2,7 +2,7 @@
 import { Feather, FontAwesome5 } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import * as Clipboard from 'expo-clipboard';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -17,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import AddDeviceModal from '../components/AddDeviceModal';
 import CustomerModal from '../components/CustomerModal';
+import PaginationFooter from '../components/PaginationFooter';
 import StatusBadge from '../components/StatusBadge';
 import { borderRadius, colors, shadows } from '../constants/theme';
 import { useShop } from '../context/ShopContext';
@@ -38,6 +39,9 @@ import {
   matchCustomerAllEnquiries,
 } from '../utils/customers';
 import { formatIMEI } from '../utils/imei';
+import { usePagination } from '../utils/pagination';
+
+const SECTION_PAGE_SIZE = 5;
 
 const normalizeEnquiryProfile = (enq) => {
   if (!enq) return null;
@@ -202,6 +206,32 @@ export default function CustomerDetailsScreen({ route }) {
     }, [loadCustomerAndRepairs, dataVersion])
   );
 
+  const paymentSummary = useMemo(
+    () => buildCustomerPaymentHistory(repairs, purchases),
+    [repairs, purchases]
+  );
+
+  const devicesPage = usePagination(devices, {
+    pageSize: SECTION_PAGE_SIZE,
+    resetDeps: [customer?.id, devices.length],
+  });
+  const enquiriesPage = usePagination(enquiries, {
+    pageSize: SECTION_PAGE_SIZE,
+    resetDeps: [customer?.id, enquiries.length],
+  });
+  const repairsPage = usePagination(repairs, {
+    pageSize: SECTION_PAGE_SIZE,
+    resetDeps: [customer?.id, repairs.length],
+  });
+  const purchasesPage = usePagination(purchases, {
+    pageSize: SECTION_PAGE_SIZE,
+    resetDeps: [customer?.id, purchases.length],
+  });
+  const paymentsPage = usePagination(paymentSummary.entries, {
+    pageSize: SECTION_PAGE_SIZE,
+    resetDeps: [customer?.id, paymentSummary.entries.length],
+  });
+
   if (!customer) {
     return (
       <SafeAreaView style={styles.safeArea}>
@@ -241,7 +271,6 @@ export default function CustomerDetailsScreen({ route }) {
     (sum, s) => sum + (parseFloat(s.sold_price) || 0),
     0
   );
-  const paymentSummary = buildCustomerPaymentHistory(repairs, purchases);
   const openEnquiries = enquiries.filter((enq) => {
     const st = String(enq?.status || '').toLowerCase();
     return st !== 'converted' && st !== 'closed' && !enq?.closed_at;
@@ -757,49 +786,60 @@ export default function CustomerDetailsScreen({ route }) {
                 <Text style={styles.emptyCardSub}>No devices registered for this customer.</Text>
               </View>
             ) : (
-              devices.map((dev, idx) => (
-                <View
-                  key={dev.id ? `dev-${dev.id}` : `dev-idx-${idx}`}
-                  style={styles.registeredDeviceCard}
-                >
-                  <View style={styles.registeredDeviceHeader}>
-                    <View style={{ flex: 1, marginRight: 8 }}>
-                      <Text style={styles.registeredDeviceTitle} numberOfLines={1}>
-                        {dev.brand ? `${dev.brand} ` : ''}
-                        {dev.model || 'Unknown Device'}
-                      </Text>
-                      {dev.device_type ? (
-                        <Text style={styles.registeredDeviceMeta}>{dev.device_type}</Text>
+              <>
+                {devicesPage.visibleItems.map((dev, idx) => (
+                  <View
+                    key={dev.id ? `dev-${dev.id}` : `dev-idx-${idx}`}
+                    style={styles.registeredDeviceCard}
+                  >
+                    <View style={styles.registeredDeviceHeader}>
+                      <View style={{ flex: 1, marginRight: 8 }}>
+                        <Text style={styles.registeredDeviceTitle} numberOfLines={1}>
+                          {dev.brand ? `${dev.brand} ` : ''}
+                          {dev.model || 'Unknown Device'}
+                        </Text>
+                        {dev.device_type ? (
+                          <Text style={styles.registeredDeviceMeta}>{dev.device_type}</Text>
+                        ) : null}
+                      </View>
+                      {dev.created_at ? (
+                        <Text style={styles.purchaseDate}>{formatDateLabel(dev.created_at)}</Text>
                       ) : null}
                     </View>
-                    {dev.created_at ? (
-                      <Text style={styles.purchaseDate}>{formatDateLabel(dev.created_at)}</Text>
+                    {dev.imei ? (
+                      <View style={styles.imeiRow}>
+                        <Text style={styles.registeredDeviceMeta}>
+                          IMEI: {formatIMEI(dev.imei)}
+                        </Text>
+                        <TouchableOpacity
+                          onPress={() => copyToClipboard(dev.imei, 'IMEI')}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                          style={{ marginLeft: 6 }}
+                        >
+                          <Feather name="copy" size={11} color={colors.primary} />
+                        </TouchableOpacity>
+                      </View>
+                    ) : null}
+                    {dev.serial_number ? (
+                      <Text style={styles.registeredDeviceMeta}>S/N: {dev.serial_number}</Text>
+                    ) : null}
+                    {dev.notes ? (
+                      <Text style={styles.purchaseNotes} numberOfLines={2}>
+                        {dev.notes}
+                      </Text>
                     ) : null}
                   </View>
-                  {dev.imei ? (
-                    <View style={styles.imeiRow}>
-                      <Text style={styles.registeredDeviceMeta}>
-                        IMEI: {formatIMEI(dev.imei)}
-                      </Text>
-                      <TouchableOpacity
-                        onPress={() => copyToClipboard(dev.imei, 'IMEI')}
-                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                        style={{ marginLeft: 6 }}
-                      >
-                        <Feather name="copy" size={11} color={colors.primary} />
-                      </TouchableOpacity>
-                    </View>
-                  ) : null}
-                  {dev.serial_number ? (
-                    <Text style={styles.registeredDeviceMeta}>S/N: {dev.serial_number}</Text>
-                  ) : null}
-                  {dev.notes ? (
-                    <Text style={styles.purchaseNotes} numberOfLines={2}>
-                      {dev.notes}
-                    </Text>
-                  ) : null}
-                </View>
-              ))
+                ))}
+                <PaginationFooter
+                  compact
+                  visibleCount={devicesPage.visibleCount}
+                  totalCount={devicesPage.totalCount}
+                  pageSize={SECTION_PAGE_SIZE}
+                  itemLabel="Device"
+                  onLoadMore={devicesPage.loadMore}
+                  onReset={devicesPage.reset}
+                />
+              </>
             )}
           </View>
         )}
@@ -836,7 +876,8 @@ export default function CustomerDetailsScreen({ route }) {
                 <Text style={styles.emptyCardSub}>No enquiries logged for this customer.</Text>
               </View>
             ) : (
-              enquiries.map((enq) => {
+              <>
+                {enquiriesPage.visibleItems.map((enq) => {
                 const lowerSt = String(enq.status || '').toLowerCase();
                 const isClosed =
                   lowerSt === 'converted' || lowerSt === 'closed' || Boolean(enq.closed_at);
@@ -915,7 +956,18 @@ export default function CustomerDetailsScreen({ route }) {
                     </View>
                   </View>
                 );
-              })
+                })}
+                <PaginationFooter
+                  compact
+                  visibleCount={enquiriesPage.visibleCount}
+                  totalCount={enquiriesPage.totalCount}
+                  pageSize={SECTION_PAGE_SIZE}
+                  itemLabel="Enquiry"
+                  itemLabelPlural="Enquiries"
+                  onLoadMore={enquiriesPage.loadMore}
+                  onReset={enquiriesPage.reset}
+                />
+              </>
             )}
           </View>
         )}
@@ -971,7 +1023,8 @@ export default function CustomerDetailsScreen({ route }) {
               </Text>
             </View>
           ) : (
-            repairs.map((repair, idx) => {
+            <>
+              {repairsPage.visibleItems.map((repair, idx) => {
               const isInquiryItem =
                 repair.isInquiry ||
                 repair.status === 'Inquiry' ||
@@ -1285,7 +1338,17 @@ export default function CustomerDetailsScreen({ route }) {
                   </View>
                 </View>
               );
-            })
+              })}
+              <PaginationFooter
+                compact
+                visibleCount={repairsPage.visibleCount}
+                totalCount={repairsPage.totalCount}
+                pageSize={SECTION_PAGE_SIZE}
+                itemLabel="Repair"
+                onLoadMore={repairsPage.loadMore}
+                onReset={repairsPage.reset}
+              />
+            </>
           )}
         </View>
 
@@ -1319,36 +1382,47 @@ export default function CustomerDetailsScreen({ route }) {
                 <Text style={styles.emptyCardSub}>No purchases recorded for this customer.</Text>
               </View>
             ) : (
-              purchases.map((sale, idx) => (
-                <View
-                  key={sale.id ? `sale-${sale.id}` : `sale-idx-${idx}`}
-                  style={styles.purchaseCard}
-                >
-                  <View style={styles.purchaseTopRow}>
-                    <View style={{ flex: 1, marginRight: 8 }}>
-                      <Text style={styles.purchaseName} numberOfLines={1}>
-                        {sale.item_name}
-                      </Text>
-                      <Text style={styles.purchaseMeta}>
-                        Qty {sale.quantity || 1}
-                        {sale.category ? ` · ${sale.category}` : ''}
-                        {sale.payment_mode ? ` · ${sale.payment_mode}` : ''}
-                      </Text>
+              <>
+                {purchasesPage.visibleItems.map((sale, idx) => (
+                  <View
+                    key={sale.id ? `sale-${sale.id}` : `sale-idx-${idx}`}
+                    style={styles.purchaseCard}
+                  >
+                    <View style={styles.purchaseTopRow}>
+                      <View style={{ flex: 1, marginRight: 8 }}>
+                        <Text style={styles.purchaseName} numberOfLines={1}>
+                          {sale.item_name}
+                        </Text>
+                        <Text style={styles.purchaseMeta}>
+                          Qty {sale.quantity || 1}
+                          {sale.category ? ` · ${sale.category}` : ''}
+                          {sale.payment_mode ? ` · ${sale.payment_mode}` : ''}
+                        </Text>
+                      </View>
+                      <View style={{ alignItems: 'flex-end' }}>
+                        <Text style={styles.purchasePrice}>{formatINR(sale.sold_price)}</Text>
+                        {sale.created_at ? (
+                          <Text style={styles.purchaseDate}>{formatDateLabel(sale.created_at)}</Text>
+                        ) : null}
+                      </View>
                     </View>
-                    <View style={{ alignItems: 'flex-end' }}>
-                      <Text style={styles.purchasePrice}>{formatINR(sale.sold_price)}</Text>
-                      {sale.created_at ? (
-                        <Text style={styles.purchaseDate}>{formatDateLabel(sale.created_at)}</Text>
-                      ) : null}
-                    </View>
+                    {sale.notes ? (
+                      <Text style={styles.purchaseNotes} numberOfLines={2}>
+                        {sale.notes}
+                      </Text>
+                    ) : null}
                   </View>
-                  {sale.notes ? (
-                    <Text style={styles.purchaseNotes} numberOfLines={2}>
-                      {sale.notes}
-                    </Text>
-                  ) : null}
-                </View>
-              ))
+                ))}
+                <PaginationFooter
+                  compact
+                  visibleCount={purchasesPage.visibleCount}
+                  totalCount={purchasesPage.totalCount}
+                  pageSize={SECTION_PAGE_SIZE}
+                  itemLabel="Purchase"
+                  onLoadMore={purchasesPage.loadMore}
+                  onReset={purchasesPage.reset}
+                />
+              </>
             )}
           </View>
         )}
@@ -1386,7 +1460,8 @@ export default function CustomerDetailsScreen({ route }) {
                 </Text>
               </View>
             ) : (
-              paymentSummary.entries.map((entry) => (
+              <>
+                {paymentsPage.visibleItems.map((entry) => (
                 <View key={entry.id} style={styles.purchaseCard}>
                   <View style={styles.purchaseTopRow}>
                     <View style={{ flex: 1, marginRight: 8 }}>
@@ -1418,7 +1493,17 @@ export default function CustomerDetailsScreen({ route }) {
                     </View>
                   </View>
                 </View>
-              ))
+                ))}
+                <PaginationFooter
+                  compact
+                  visibleCount={paymentsPage.visibleCount}
+                  totalCount={paymentsPage.totalCount}
+                  pageSize={SECTION_PAGE_SIZE}
+                  itemLabel="Transaction"
+                  onLoadMore={paymentsPage.loadMore}
+                  onReset={paymentsPage.reset}
+                />
+              </>
             )}
           </View>
         )}

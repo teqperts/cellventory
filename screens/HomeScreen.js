@@ -14,6 +14,7 @@ import {
 
 import IMEIScannerModal from '../components/IMEIScannerModal';
 import CustomerModal from '../components/CustomerModal';
+import PaginationFooter from '../components/PaginationFooter';
 import UniversalSearchOverlay from '../components/UniversalSearchOverlay';
 import { borderRadius, colors, layout, shadows } from '../constants/theme';
 import { useShop } from '../context/ShopContext';
@@ -26,11 +27,14 @@ import {
   getOpenEnquiries,
   universalSearch,
 } from '../database/Helper';
+import { usePagination } from '../utils/pagination';
 import {
   clearRecentSearches,
   getRecentSearches,
   saveRecentSearch,
 } from '../utils/universalSearch';
+
+const DELIVERIES_PAGE_SIZE = 5;
 
 export default function HomeScreen() {
   const navigation = useNavigation();
@@ -55,6 +59,15 @@ export default function HomeScreen() {
   const [quickEntryVisible, setQuickEntryVisible] = useState(false);
   const [quickEntryImei, setQuickEntryImei] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+
+  const {
+    visibleItems: visibleDeliveries,
+    loadMore: loadMoreDeliveries,
+    reset: resetDeliveriesPage,
+  } = usePagination(todayDeliveries, {
+    pageSize: DELIVERIES_PAGE_SIZE,
+    resetDeps: [todayDeliveries.length],
+  });
 
   const loadDashboardData = async () => {
     try {
@@ -486,80 +499,92 @@ export default function HomeScreen() {
           </View>
 
           {todayDeliveries.length > 0 ? (
-            todayDeliveries.map((delivery) => {
-              const isReady = delivery.status === 'Ready for Delivery';
-              return (
-                <TouchableOpacity
-                  key={delivery.id}
-                  style={styles.deliveryCard}
-                  activeOpacity={0.8}
-                  onPress={() => openCustomerDetails(delivery)}
-                >
-                  <View style={styles.deliveryTopRow}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.deliveryCustomerName}>{delivery.name || 'Walk-in Customer'}</Text>
-                      <Text style={styles.deliverySub}>
-                        {delivery.device_model || 'Device'} • {delivery.phone || 'No phone'}
-                      </Text>
-                    </View>
-                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                      <View
-                        style={[
-                          styles.statusPill,
-                          isReady ? styles.statusPillReady : styles.statusPillProgress,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.statusPillText,
-                            isReady ? styles.statusPillTextReady : styles.statusPillTextProgress,
-                          ]}
-                        >
-                          {isReady ? 'Ready for Pickup' : 'Due Today'}
+            <>
+              {visibleDeliveries.map((delivery) => {
+                const isReady = delivery.status === 'Ready for Delivery';
+                return (
+                  <TouchableOpacity
+                    key={delivery.id}
+                    style={styles.deliveryCard}
+                    activeOpacity={0.8}
+                    onPress={() => openCustomerDetails(delivery)}
+                  >
+                    <View style={styles.deliveryTopRow}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.deliveryCustomerName}>{delivery.name || 'Walk-in Customer'}</Text>
+                        <Text style={styles.deliverySub}>
+                          {delivery.device_model || 'Device'} • {delivery.phone || 'No phone'}
                         </Text>
                       </View>
-                      <Feather name="chevron-right" size={16} color={colors.textMuted} style={{ marginLeft: 6 }} />
+                      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                        <View
+                          style={[
+                            styles.statusPill,
+                            isReady ? styles.statusPillReady : styles.statusPillProgress,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.statusPillText,
+                              isReady ? styles.statusPillTextReady : styles.statusPillTextProgress,
+                            ]}
+                          >
+                            {isReady ? 'Ready for Pickup' : 'Due Today'}
+                          </Text>
+                        </View>
+                        <Feather name="chevron-right" size={16} color={colors.textMuted} style={{ marginLeft: 6 }} />
+                      </View>
                     </View>
-                  </View>
 
-                  {delivery.notes ? (
-                    <Text style={styles.deliveryNotes} numberOfLines={2}>
-                      Note: {delivery.notes}
-                    </Text>
-                  ) : null}
+                    {delivery.notes ? (
+                      <Text style={styles.deliveryNotes} numberOfLines={2}>
+                        Note: {delivery.notes}
+                      </Text>
+                    ) : null}
 
-                  {/* 1-Tap Action Buttons */}
-                  <View style={styles.deliveryActionRow}>
-                    <TouchableOpacity
-                      style={styles.btnActionWhatsApp}
-                      activeOpacity={0.8}
-                      onPress={() => handleWhatsAppReady(delivery)}
-                    >
-                      <FontAwesome5 name="whatsapp" size={14} color="#FFFFFF" style={{ marginRight: 6 }} />
-                      <Text style={styles.btnActionText}>Notify Ready</Text>
-                    </TouchableOpacity>
+                    {/* 1-Tap Action Buttons */}
+                    <View style={styles.deliveryActionRow}>
+                      <TouchableOpacity
+                        style={styles.btnActionWhatsApp}
+                        activeOpacity={0.8}
+                        onPress={() => handleWhatsAppReady(delivery)}
+                      >
+                        <FontAwesome5 name="whatsapp" size={14} color="#FFFFFF" style={{ marginRight: 6 }} />
+                        <Text style={styles.btnActionText}>Notify Ready</Text>
+                      </TouchableOpacity>
 
-                    <TouchableOpacity
-                      style={styles.btnActionCall}
-                      activeOpacity={0.8}
-                      onPress={() => handleCall(delivery.phone)}
-                    >
-                      <Ionicons name="call" size={14} color={colors.textPrimary} style={{ marginRight: 5 }} />
-                      <Text style={styles.btnActionTextCall}>Call</Text>
-                    </TouchableOpacity>
+                      <TouchableOpacity
+                        style={styles.btnActionCall}
+                        activeOpacity={0.8}
+                        onPress={() => handleCall(delivery.phone)}
+                      >
+                        <Ionicons name="call" size={14} color={colors.textPrimary} style={{ marginRight: 5 }} />
+                        <Text style={styles.btnActionTextCall}>Call</Text>
+                      </TouchableOpacity>
 
-                    <TouchableOpacity
-                      style={styles.btnActionDeliver}
-                      activeOpacity={0.8}
-                      onPress={() => openCustomerDetails(delivery)}
-                    >
-                      <Feather name="arrow-right-circle" size={14} color={colors.textInverse} style={{ marginRight: 4 }} />
-                      <Text style={[styles.btnActionText, { color: colors.textInverse }]}>View Repair</Text>
-                    </TouchableOpacity>
-                  </View>
-                </TouchableOpacity>
-              );
-            })
+                      <TouchableOpacity
+                        style={styles.btnActionDeliver}
+                        activeOpacity={0.8}
+                        onPress={() => openCustomerDetails(delivery)}
+                      >
+                        <Feather name="arrow-right-circle" size={14} color={colors.textInverse} style={{ marginRight: 4 }} />
+                        <Text style={[styles.btnActionText, { color: colors.textInverse }]}>View Repair</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+              <PaginationFooter
+                compact
+                visibleCount={visibleDeliveries.length}
+                totalCount={todayDeliveries.length}
+                pageSize={DELIVERIES_PAGE_SIZE}
+                itemLabel="Delivery"
+                itemLabelPlural="Deliveries"
+                onLoadMore={loadMoreDeliveries}
+                onReset={resetDeliveriesPage}
+              />
+            </>
           ) : (
             <View style={styles.emptyDeliveryBox}>
               <Feather name="check-circle" size={26} color={colors.inStock} style={{ marginBottom: 6 }} />

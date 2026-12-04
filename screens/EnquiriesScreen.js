@@ -15,6 +15,7 @@ import {
 import CustomerModal from '../components/CustomerModal';
 import EmptyState from '../components/EmptyState';
 import IMEIScannerModal from '../components/IMEIScannerModal';
+import PaginationFooter from '../components/PaginationFooter';
 import SearchBar from '../components/SearchBar';
 import SearchResultsMeta from '../components/SearchResultsMeta';
 import StatusBadge from '../components/StatusBadge';
@@ -22,6 +23,9 @@ import { borderRadius, colors, layout, shadows } from '../constants/theme';
 import { useShop } from '../context/ShopContext';
 import { getOpenEnquiries } from '../database/Helper';
 import { filterEnquiries } from '../utils/enquiries';
+import { usePagination } from '../utils/pagination';
+
+const PAGE_SIZE = 10;
 
 const ENQUIRIES_SEARCH_SUGGESTIONS = [
   { label: 'phone:', query: 'phone:', icon: 'phone' },
@@ -63,6 +67,15 @@ export default function EnquiriesScreen() {
     () => filterEnquiries(enquiries, { search }),
     [enquiries, search]
   );
+
+  const {
+    visibleItems: visibleEnquiries,
+    loadMore: loadMoreEnquiries,
+    reset: resetEnquiriesPage,
+  } = usePagination(filteredEnquiries, {
+    pageSize: PAGE_SIZE,
+    resetDeps: [search],
+  });
 
   const handleConvertToRepair = (enquiry) => {
     setModalConfig({ action: 'Repair', enquiry });
@@ -167,13 +180,22 @@ export default function EnquiriesScreen() {
         onClear={() => setSearch('')}
       />
 
+      {!loading && filteredEnquiries.length > 0 && (
+        <View style={styles.controlsRow}>
+          <Text style={styles.resultCount}>
+            Showing {visibleEnquiries.length} of {filteredEnquiries.length}{' '}
+            {filteredEnquiries.length === 1 ? 'enquiry' : 'enquiries'}
+          </Text>
+        </View>
+      )}
+
       {loading ? (
         <View style={styles.centered}>
           <ActivityIndicator size="large" color={colors.primary} />
         </View>
       ) : (
         <FlatList
-          data={filteredEnquiries}
+          data={visibleEnquiries}
           keyExtractor={(item) => `enquiry-${item.id}`}
           renderItem={renderEnquiry}
           contentContainerStyle={styles.listContent}
@@ -186,6 +208,17 @@ export default function EnquiriesScreen() {
                 loadEnquiries();
               }}
               colors={[colors.primary]}
+            />
+          }
+          ListFooterComponent={
+            <PaginationFooter
+              visibleCount={visibleEnquiries.length}
+              totalCount={filteredEnquiries.length}
+              pageSize={PAGE_SIZE}
+              itemLabel="Enquiry"
+              itemLabelPlural="Enquiries"
+              onLoadMore={loadMoreEnquiries}
+              onReset={resetEnquiriesPage}
             />
           }
           ListEmptyComponent={
@@ -249,6 +282,15 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontSize: 12,
     marginTop: 2,
+  },
+  controlsRow: {
+    paddingHorizontal: layout.screenPaddingH,
+    paddingBottom: 6,
+  },
+  resultCount: {
+    color: colors.textMuted,
+    fontSize: 12,
+    fontWeight: '600',
   },
   countBadge: {
     minWidth: 28,

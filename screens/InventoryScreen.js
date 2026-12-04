@@ -19,6 +19,7 @@ import IMEIScannerModal from '../components/IMEIScannerModal';
 import InventoryItemCard from '../components/InventoryItemCard';
 import ItemModal from '../components/ItemModal';
 import CustomerModal from '../components/CustomerModal';
+import PaginationFooter from '../components/PaginationFooter';
 import QuickRestockModal from '../components/QuickRestockModal';
 import QuickSaleModal from '../components/QuickSaleModal';
 import SearchBar from '../components/SearchBar';
@@ -26,12 +27,15 @@ import SearchResultsMeta from '../components/SearchResultsMeta';
 import { borderRadius, colors, layout, shadows } from '../constants/theme';
 import { useShop } from '../context/ShopContext';
 import { filterAndSortInventory } from '../utils/inventory';
+import { usePagination } from '../utils/pagination';
 import {
   adjustItemQuantity,
   computeFinancialSummary,
   getAllItems,
   getItemByIMEI,
 } from '../database/Helper';
+
+const PAGE_SIZE = 10;
 
 const INVENTORY_SEARCH_SUGGESTIONS = [
   { label: 'Low Stock', query: 'low stock', icon: 'alert-triangle' },
@@ -251,6 +255,15 @@ export default function InventoryScreen({ route }) {
     [items, activeCategory, activeBrand, searchQuery, sortBy]
   );
 
+  const {
+    visibleItems,
+    loadMore: loadMoreItems,
+    reset: resetItemsPage,
+  } = usePagination(filteredItems, {
+    pageSize: PAGE_SIZE,
+    resetDeps: [searchQuery, activeCategory, activeBrand, sortBy],
+  });
+
   const activeSortLabel = useMemo(
     () => SORT_OPTIONS.find((opt) => opt.id === sortBy)?.label || 'Newest First',
     [sortBy]
@@ -366,7 +379,9 @@ export default function InventoryScreen({ route }) {
         <View style={styles.controlsRow}>
           <View style={styles.countWrap}>
             <Text style={styles.counterText}>
-              {filteredItems.length} {filteredItems.length === 1 ? 'item' : 'items'}
+              {filteredItems.length > visibleItems.length
+                ? `Showing ${visibleItems.length} of ${filteredItems.length} items`
+                : `${filteredItems.length} ${filteredItems.length === 1 ? 'item' : 'items'}`}
             </Text>
             {hasActiveFilters && (
               <TouchableOpacity
@@ -429,6 +444,7 @@ export default function InventoryScreen({ route }) {
       categoryFilterItems,
       activeCategory,
       filteredItems.length,
+      visibleItems.length,
       hasActiveFilters,
       availableBrands.length,
       activeBrand,
@@ -496,10 +512,20 @@ export default function InventoryScreen({ route }) {
 
       {/* Scrollable Valuation, Filters & Item List */}
       <FlatList
-        data={filteredItems}
+        data={visibleItems}
         keyExtractor={(item) => item.id.toString()}
         renderItem={renderItem}
         ListHeaderComponent={listHeader}
+        ListFooterComponent={
+          <PaginationFooter
+            visibleCount={visibleItems.length}
+            totalCount={filteredItems.length}
+            pageSize={PAGE_SIZE}
+            itemLabel="Item"
+            onLoadMore={loadMoreItems}
+            onReset={resetItemsPage}
+          />
+        }
         contentContainerStyle={styles.listContent}
         keyboardShouldPersistTaps="handled"
         removeClippedSubviews

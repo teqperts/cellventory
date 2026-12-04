@@ -18,6 +18,7 @@ import CustomerModal from '../components/CustomerModal';
 import EmptyState from '../components/EmptyState';
 import FilterChipBar from '../components/FilterChipBar';
 import IMEIScannerModal from '../components/IMEIScannerModal';
+import PaginationFooter from '../components/PaginationFooter';
 import SearchBar from '../components/SearchBar';
 import SearchResultsMeta from '../components/SearchResultsMeta';
 import { borderRadius, colors, layout, shadows } from '../constants/theme';
@@ -34,6 +35,9 @@ import {
   filterCustomers,
   formatINR,
 } from '../utils/customers';
+import { usePagination } from '../utils/pagination';
+
+const PAGE_SIZE = 10;
 
 const CUSTOMERS_SEARCH_SUGGESTIONS = [
   { label: 'phone:', query: 'phone:', icon: 'phone' },
@@ -107,6 +111,15 @@ export default function CustomersScreen() {
     [customers, search, activeFilter]
   );
 
+  const {
+    visibleItems: visibleCustomers,
+    loadMore: loadMoreCustomers,
+    reset: resetCustomersPage,
+  } = usePagination(filteredCustomers, {
+    pageSize: PAGE_SIZE,
+    resetDeps: [search, activeFilter],
+  });
+
   const renderCustomerCard = ({ item }) => (
     <CustomerCard
       item={item}
@@ -170,6 +183,15 @@ export default function CustomersScreen() {
         onSelect={setActiveFilter}
       />
 
+      {!loading && filteredCustomers.length > 0 && (
+        <View style={styles.controlsRow}>
+          <Text style={styles.resultCount}>
+            Showing {visibleCustomers.length} of {filteredCustomers.length} customer
+            {filteredCustomers.length === 1 ? '' : 's'}
+          </Text>
+        </View>
+      )}
+
       {/* Customer Directory List */}
       {loading && !refreshing ? (
         <View style={styles.centerContainer}>
@@ -177,7 +199,7 @@ export default function CustomersScreen() {
         </View>
       ) : (
         <FlatList
-          data={filteredCustomers}
+          data={visibleCustomers}
           keyExtractor={(item) => `cust-${item.id}`}
           renderItem={renderCustomerCard}
           contentContainerStyle={styles.listContent}
@@ -187,6 +209,16 @@ export default function CustomersScreen() {
               refreshing={refreshing}
               onRefresh={onRefresh}
               colors={[colors.primary]}
+            />
+          }
+          ListFooterComponent={
+            <PaginationFooter
+              visibleCount={visibleCustomers.length}
+              totalCount={filteredCustomers.length}
+              pageSize={PAGE_SIZE}
+              itemLabel="Customer"
+              onLoadMore={loadMoreCustomers}
+              onReset={resetCustomersPage}
             />
           }
           ListEmptyComponent={
@@ -250,6 +282,15 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  controlsRow: {
+    paddingHorizontal: layout.screenPaddingH,
+    paddingBottom: 6,
+  },
+  resultCount: {
+    color: colors.textMuted,
+    fontSize: 12,
+    fontWeight: '600',
   },
   searchBarContainer: {
     marginHorizontal: layout.screenPaddingH,
