@@ -1,8 +1,10 @@
 // __tests__/customersUi.test.js
 import {
+  buildCustomerDevices,
   buildCustomerPaymentHistory,
   buildUnifiedCustomers,
   computeCustomerCounts,
+  doesRepairMatchDevice,
   filterCustomers,
   formatINR,
   matchCustomerAllEnquiries,
@@ -217,5 +219,59 @@ describe('Customer UI Helpers', () => {
     expect(summary.entries[1].type).toBe('repair_settlement');
     expect(summary.entries[2].type).toBe('repair_advance');
     expect(summary.entries[2].status).toBe('Partial');
+  });
+
+  it('builds customer devices from both registered devices and repairs without IMEI', () => {
+    const registeredDevices = [
+      { id: 10, customer_id: 1, brand: 'Apple', model: 'iPhone 13', imei: '111222333444555' },
+    ];
+    const repairs = [
+      {
+        id: 101,
+        customer_id: 1,
+        device_id: 10,
+        device_model: 'iPhone 13',
+        imei: '111222333444555',
+        status: 'Delivered',
+      },
+      {
+        id: 102,
+        customer_id: 1,
+        device_id: null,
+        device_model: 'Samsung S23',
+        imei: '',
+        status: 'In Progress',
+        created_at: '2026-12-02T10:00:00Z',
+      },
+      {
+        id: 103,
+        customer_id: 1,
+        device_id: null,
+        device_model: 'samsung s23',
+        imei: '',
+        status: 'Ready for Delivery',
+        created_at: '2026-12-03T10:00:00Z',
+      },
+    ];
+
+    const devices = buildCustomerDevices(registeredDevices, repairs);
+    expect(devices).toHaveLength(2);
+    expect(devices[0].model).toBe('iPhone 13');
+    expect(devices[0].repairCount).toBe(1);
+    expect(devices[0].activeRepairCount).toBe(0);
+
+    expect(devices[1].model).toBe('Samsung S23');
+    expect(devices[1].fromRepair).toBe(true);
+    expect(devices[1].repairCount).toBe(2);
+    expect(devices[1].activeRepairCount).toBe(2);
+    expect(devices[1].repairIds).toEqual([102, 103]);
+  });
+
+  it('matches repairs against devices by device_id, IMEI, or model', () => {
+    const device = { id: 10, brand: 'Apple', model: 'iPhone 13', imei: '111222333444555' };
+    expect(doesRepairMatchDevice({ device_id: 10, device_model: 'Other' }, device)).toBe(true);
+    expect(doesRepairMatchDevice({ imei: '111222333444555', device_model: 'Other' }, device)).toBe(true);
+    expect(doesRepairMatchDevice({ device_model: 'Apple iPhone 13' }, device)).toBe(true);
+    expect(doesRepairMatchDevice({ device_model: 'Pixel 8' }, device)).toBe(false);
   });
 });

@@ -486,3 +486,108 @@ export function buildCustomerPaymentHistory(repairs = [], sales = []) {
     totalPaid,
   };
 }
+
+const normalizeText = (val) => String(val || '').trim().toLowerCase();
+
+const isRepairInquiryRecord = (repair) =>
+  Boolean(
+    repair?.isInquiry ||
+      repair?.status === 'Inquiry' ||
+      repair?.status === 'Enquiry' ||
+      (repair?.purpose &&
+        (repair.purpose.toLowerCase().includes('inquiry') ||
+          repair.purpose.toLowerCase().includes('enquiry')))
+  );
+
+/**
+ * Checks whether a repair record belongs to a given customer device record.
+ */
+export function doesRepairMatchDevice(repair, device) {
+  if (!repair || !device) return false;
+
+  if (
+    device.id != null &&
+    repair.device_id != null &&
+    String(device.id) === String(repair.device_id)
+  ) {
+    return true;
+  }
+
+  const repImei = normalizeDigits(repair.imei);
+  const devImei = normalizeDigits(device.imei);
+  if (repImei && devImei && repImei === devImei) {
+    return true;
+  }
+
+  const repModel = normalizeText(repair.device_model);
+  if (!repModel) return false;
+
+  const devModel = normalizeText(device.model);
+  const devFullModel = normalizeText(
+    `${device.brand ? `${device.brand} ` : ''}${device.model || ''}`
+  );
+  return (Boolean(devModel) && devModel === repModel) || (Boolean(devFullModel) && devFullModel === repModel);
+}
+
+/**
+ * Builds the unified list of customer devices by combining registered devices
+ * with any distinct devices referenced in repair records.
+ */
+export function buildCustomerDevices(devices = [], repairs = []) {
+  const result = (devices || [])
+    .filter(Boolean)
+    .map((dev, idx) => ({
+      ...dev,
+      deviceKey: dev.id != null ? `id-${dev.id}` : `reg-${idx}`,
+      repairIds: [],
+      repairCount: 0,
+      activeRepairCount: 0,
+    }));
+
+  (repairs || []).forEach((repair) => {
+    if (!repair || isRepairInquiryRecord(repair)) return;
+
+    const cleanModel = String(repair.device_model || '').trim();
+    const imeiDigits = normalizeDigits(repair.imei);
+    if (!cleanModel && !imeiDigits && repair.device_id == null) return;
+
+    let target = result.find((dev) => doesRepairMatchDevice(repair, dev));
+    if (!target) {
+      const modelLabel = cleanModel || 'Unknown Device';
+      target = {
+        id: repair.device_id || null,
+        customer_id: repair.customer_id || null,
+        brand: '',
+        model: modelLabel,
+        imei: String(repair.imei || '').trim(),
+        device_type: '',
+        serial_number: '',
+        notes: '',
+        created_at: repair.created_at || '',
+        fromRepair: true,
+        deviceKey:
+          repair.device_id != null
+            ? `id-${repair.device_id}`
+            : imeiDigits
+            ? `imei-${imeiDigits}`
+            : `model-${normalizeText(modelLabel)}`,
+        repairIds: [],
+        repairCount: 0,
+        activeRepairCount: 0,
+      };
+      result.push(target);
+    } else if (!target.imei && repair.imei) {
+      target.imei = String(repair.imei).trim();
+    }
+
+    if (repair.id != null) {
+      target.repairIds.push(repair.id);
+    }
+    target.repairCount += 1;
+    if (repair.status !== 'Delivered') {
+      target.activeRepairCount += 1;
+    }
+  });
+
+  return result;
+}

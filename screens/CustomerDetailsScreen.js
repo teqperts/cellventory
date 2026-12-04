@@ -34,7 +34,9 @@ import {
   updateRepairStatus,
 } from '../database/Helper';
 import {
+  buildCustomerDevices,
   buildCustomerPaymentHistory,
+  doesRepairMatchDevice,
   formatINR,
   matchCustomerAllEnquiries,
 } from '../utils/customers';
@@ -84,6 +86,8 @@ export default function CustomerDetailsScreen({ route }) {
   const [repairs, setRepairs] = useState([]);
   const [purchases, setPurchases] = useState([]);
   const [enquiries, setEnquiries] = useState([]);
+  const [selectedDeviceKey, setSelectedDeviceKey] = useState(null);
+  const [showAllEnquiries, setShowAllEnquiries] = useState(false);
   const [loadingRepairs, setLoadingRepairs] = useState(false);
   const [addDeviceVisible, setAddDeviceVisible] = useState(false);
   const [customerModalConfig, setCustomerModalConfig] = useState(null);
@@ -206,22 +210,48 @@ export default function CustomerDetailsScreen({ route }) {
     }, [loadCustomerAndRepairs, dataVersion])
   );
 
+  const customerDevices = useMemo(
+    () => buildCustomerDevices(devices, repairs),
+    [devices, repairs]
+  );
+
+  const selectedDevice = useMemo(
+    () => customerDevices.find((d) => d.deviceKey === selectedDeviceKey) || null,
+    [customerDevices, selectedDeviceKey]
+  );
+
+  const filteredRepairs = useMemo(() => {
+    if (!selectedDevice || isJobDetail) return repairs;
+    return repairs.filter((r) => doesRepairMatchDevice(r, selectedDevice));
+  }, [repairs, selectedDevice, isJobDetail]);
+
+  const openEnquiries = useMemo(
+    () =>
+      enquiries.filter((enq) => {
+        const st = String(enq?.status || '').toLowerCase();
+        return st !== 'converted' && st !== 'closed' && !enq?.closed_at;
+      }),
+    [enquiries]
+  );
+
+  const displayedEnquiries = showAllEnquiries ? enquiries : openEnquiries;
+
   const paymentSummary = useMemo(
     () => buildCustomerPaymentHistory(repairs, purchases),
     [repairs, purchases]
   );
 
-  const devicesPage = usePagination(devices, {
+  const devicesPage = usePagination(customerDevices, {
     pageSize: SECTION_PAGE_SIZE,
-    resetDeps: [customer?.id, devices.length],
+    resetDeps: [customer?.id, customerDevices.length],
   });
-  const enquiriesPage = usePagination(enquiries, {
+  const enquiriesPage = usePagination(displayedEnquiries, {
     pageSize: SECTION_PAGE_SIZE,
-    resetDeps: [customer?.id, enquiries.length],
+    resetDeps: [customer?.id, displayedEnquiries.length, showAllEnquiries],
   });
-  const repairsPage = usePagination(repairs, {
+  const repairsPage = usePagination(filteredRepairs, {
     pageSize: SECTION_PAGE_SIZE,
-    resetDeps: [customer?.id, repairs.length],
+    resetDeps: [customer?.id, filteredRepairs.length, selectedDeviceKey],
   });
   const purchasesPage = usePagination(purchases, {
     pageSize: SECTION_PAGE_SIZE,
@@ -271,10 +301,6 @@ export default function CustomerDetailsScreen({ route }) {
     (sum, s) => sum + (parseFloat(s.sold_price) || 0),
     0
   );
-  const openEnquiries = enquiries.filter((enq) => {
-    const st = String(enq?.status || '').toLowerCase();
-    return st !== 'converted' && st !== 'closed' && !enq?.closed_at;
-  });
 
   const isEnquiryProfile = isEnquiryRoute;
   const isConvertedEnquiryProfile =
@@ -583,7 +609,8 @@ export default function CustomerDetailsScreen({ route }) {
                             style={{ marginRight: 4 }}
                           />
                           <Text style={styles.infoPillText}>
-                            {devices.length} {devices.length === 1 ? 'Device' : 'Devices'}
+                            {customerDevices.length}{' '}
+                            {customerDevices.length === 1 ? 'Device' : 'Devices'}
                           </Text>
                         </View>
                         <View style={styles.infoPill}>
@@ -770,12 +797,14 @@ export default function CustomerDetailsScreen({ route }) {
               <View>
                 <Text style={styles.sectionTitle}>Devices</Text>
                 <Text style={styles.sectionSubtitle}>
-                  {devices.length} {devices.length === 1 ? 'device' : 'devices'} registered
+                  {customerDevices.length}{' '}
+                  {customerDevices.length === 1 ? 'device' : 'devices'}
+                  {selectedDevice ? ' · Tap selected to clear filter' : ''}
                 </Text>
               </View>
             </View>
 
-            {devices.length === 0 ? (
+            {customerDevices.length === 0 ? (
               <View style={styles.emptyCardCompact}>
                 <Feather
                   name="smartphone"
@@ -783,53 +812,76 @@ export default function CustomerDetailsScreen({ route }) {
                   color={colors.textMuted}
                   style={{ marginRight: 8 }}
                 />
-                <Text style={styles.emptyCardSub}>No devices registered for this customer.</Text>
+                <Text style={styles.emptyCardSub}>No devices recorded for this customer.</Text>
               </View>
             ) : (
               <>
-                {devicesPage.visibleItems.map((dev, idx) => (
-                  <View
-                    key={dev.id ? `dev-${dev.id}` : `dev-idx-${idx}`}
-                    style={styles.registeredDeviceCard}
-                  >
-                    <View style={styles.registeredDeviceHeader}>
-                      <View style={{ flex: 1, marginRight: 8 }}>
-                        <Text style={styles.registeredDeviceTitle} numberOfLines={1}>
-                          {dev.brand ? `${dev.brand} ` : ''}
-                          {dev.model || 'Unknown Device'}
-                        </Text>
-                        {dev.device_type ? (
-                          <Text style={styles.registeredDeviceMeta}>{dev.device_type}</Text>
-                        ) : null}
+                {devicesPage.visibleItems.map((dev, idx) => {
+                  const isSelected = selectedDeviceKey === dev.deviceKey;
+                  return (
+                    <TouchableOpacity
+                      key={dev.deviceKey || (dev.id ? `dev-${dev.id}` : `dev-idx-${idx}`)}
+                      style={[
+                        styles.registeredDeviceCard,
+                        isSelected && styles.registeredDeviceCardSelected,
+                      ]}
+                      activeOpacity={0.75}
+                      onPress={() =>
+                        setSelectedDeviceKey((prev) =>
+                          prev === dev.deviceKey ? null : dev.deviceKey
+                        )
+                      }
+                    >
+                      <View style={styles.registeredDeviceHeader}>
+                        <View style={{ flex: 1, marginRight: 8 }}>
+                          <Text style={styles.registeredDeviceTitle} numberOfLines={1}>
+                            {dev.brand ? `${dev.brand} ` : ''}
+                            {dev.model || 'Unknown Device'}
+                          </Text>
+                          {dev.device_type ? (
+                            <Text style={styles.registeredDeviceMeta}>{dev.device_type}</Text>
+                          ) : null}
+                        </View>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          {dev.repairCount > 0 && (
+                            <View style={styles.deviceRepairCountPill}>
+                              <Text style={styles.deviceRepairCountText}>
+                                {dev.repairCount} {dev.repairCount === 1 ? 'Repair' : 'Repairs'}
+                              </Text>
+                            </View>
+                          )}
+                          {dev.created_at ? (
+                            <Text style={styles.purchaseDate}>
+                              {formatDateLabel(dev.created_at)}
+                            </Text>
+                          ) : null}
+                        </View>
                       </View>
-                      {dev.created_at ? (
-                        <Text style={styles.purchaseDate}>{formatDateLabel(dev.created_at)}</Text>
+                      {dev.imei ? (
+                        <View style={styles.imeiRow}>
+                          <Text style={styles.registeredDeviceMeta}>
+                            IMEI: {formatIMEI(dev.imei)}
+                          </Text>
+                          <TouchableOpacity
+                            onPress={() => copyToClipboard(dev.imei, 'IMEI')}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                            style={{ marginLeft: 6 }}
+                          >
+                            <Feather name="copy" size={11} color={colors.primary} />
+                          </TouchableOpacity>
+                        </View>
                       ) : null}
-                    </View>
-                    {dev.imei ? (
-                      <View style={styles.imeiRow}>
-                        <Text style={styles.registeredDeviceMeta}>
-                          IMEI: {formatIMEI(dev.imei)}
+                      {dev.serial_number ? (
+                        <Text style={styles.registeredDeviceMeta}>S/N: {dev.serial_number}</Text>
+                      ) : null}
+                      {dev.notes ? (
+                        <Text style={styles.purchaseNotes} numberOfLines={2}>
+                          {dev.notes}
                         </Text>
-                        <TouchableOpacity
-                          onPress={() => copyToClipboard(dev.imei, 'IMEI')}
-                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                          style={{ marginLeft: 6 }}
-                        >
-                          <Feather name="copy" size={11} color={colors.primary} />
-                        </TouchableOpacity>
-                      </View>
-                    ) : null}
-                    {dev.serial_number ? (
-                      <Text style={styles.registeredDeviceMeta}>S/N: {dev.serial_number}</Text>
-                    ) : null}
-                    {dev.notes ? (
-                      <Text style={styles.purchaseNotes} numberOfLines={2}>
-                        {dev.notes}
-                      </Text>
-                    ) : null}
-                  </View>
-                ))}
+                      ) : null}
+                    </TouchableOpacity>
+                  );
+                })}
                 <PaginationFooter
                   compact
                   visibleCount={devicesPage.visibleCount}
@@ -844,15 +896,17 @@ export default function CustomerDetailsScreen({ route }) {
           </View>
         )}
 
-        {/* All Enquiries Section (Open & Closed/Converted) */}
+        {/* Enquiries Section (Open by default, toggle for All) */}
         {!isJobDetail && !isEnquiryProfile && (
           <View style={styles.sectionBlock}>
             <View style={styles.sectionHeaderRow}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
                 <View>
                   <Text style={styles.sectionTitle}>Enquiries</Text>
                   <Text style={styles.sectionSubtitle}>
-                    {enquiries.length} {enquiries.length === 1 ? 'enquiry' : 'enquiries'} recorded
+                    {showAllEnquiries
+                      ? `${enquiries.length} ${enquiries.length === 1 ? 'enquiry' : 'enquiries'} total`
+                      : `${openEnquiries.length} open ${openEnquiries.length === 1 ? 'enquiry' : 'enquiries'}`}
                   </Text>
                 </View>
                 {openEnquiries.length > 0 && (
@@ -863,9 +917,20 @@ export default function CustomerDetailsScreen({ route }) {
                   </View>
                 )}
               </View>
+              {enquiries.length > openEnquiries.length && (
+                <TouchableOpacity
+                  style={styles.enquiryToggleBtn}
+                  onPress={() => setShowAllEnquiries((prev) => !prev)}
+                  activeOpacity={0.75}
+                >
+                  <Text style={styles.enquiryToggleBtnText}>
+                    {showAllEnquiries ? 'Open Only' : `Show All (${enquiries.length})`}
+                  </Text>
+                </TouchableOpacity>
+              )}
             </View>
 
-            {enquiries.length === 0 ? (
+            {displayedEnquiries.length === 0 ? (
               <View style={styles.emptyCardCompact}>
                 <Feather
                   name="help-circle"
@@ -873,7 +938,21 @@ export default function CustomerDetailsScreen({ route }) {
                   color={colors.textMuted}
                   style={{ marginRight: 8 }}
                 />
-                <Text style={styles.emptyCardSub}>No enquiries logged for this customer.</Text>
+                <Text style={[styles.emptyCardSub, { flex: 1 }]}>
+                  {enquiries.length === 0
+                    ? 'No enquiries logged for this customer.'
+                    : 'No open enquiries.'}
+                </Text>
+                {enquiries.length > openEnquiries.length && !showAllEnquiries && (
+                  <TouchableOpacity
+                    onPress={() => setShowAllEnquiries(true)}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={styles.enquiryToggleBtnText}>
+                      Show All ({enquiries.length})
+                    </Text>
+                  </TouchableOpacity>
+                )}
               </View>
             ) : (
               <>
@@ -975,22 +1054,33 @@ export default function CustomerDetailsScreen({ route }) {
         {/* Devices & Repairs Section */}
         <View style={styles.sectionBlock}>
           <View style={styles.sectionHeaderRow}>
-            <View>
+            <View style={{ flex: 1, marginRight: 8 }}>
               <Text style={styles.sectionTitle}>
                 {isJobDetail
                   ? 'Repair Job Details'
                   : isEnquiryProfile
                   ? 'Enquiry Details'
-                  : 'Repairs & Devices'}
+                  : 'Repairs'}
               </Text>
               {!isJobDetail && (
                 <Text style={styles.sectionSubtitle}>
                   {isEnquiryProfile
                     ? 'Not yet converted to a repair or purchase'
+                    : selectedDevice
+                    ? `${filteredRepairs.length} ${filteredRepairs.length === 1 ? 'repair' : 'repairs'} for ${selectedDevice.brand ? `${selectedDevice.brand} ` : ''}${selectedDevice.model}`
                     : `${repairs.length} ${repairs.length === 1 ? 'record' : 'records'} linked`}
                 </Text>
               )}
             </View>
+            {!isJobDetail && !isEnquiryProfile && selectedDevice && (
+              <TouchableOpacity
+                style={styles.deviceFilterChip}
+                onPress={() => setSelectedDeviceKey(null)}
+                activeOpacity={0.75}
+              >
+                <Text style={styles.deviceFilterChipText}>Show All</Text>
+              </TouchableOpacity>
+            )}
             {!isJobDetail && !isEnquiryProfile && (
               <TouchableOpacity
                 style={styles.addDeviceBtn}
@@ -1010,7 +1100,7 @@ export default function CustomerDetailsScreen({ route }) {
 
           {loadingRepairs ? (
             <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 20 }} />
-          ) : repairs.length === 0 ? (
+          ) : filteredRepairs.length === 0 ? (
             <View style={styles.emptyCard}>
               <Feather name="tool" size={24} color={colors.textMuted} style={{ marginBottom: 6 }} />
               <Text style={styles.emptyCardTitle}>
@@ -1085,10 +1175,24 @@ export default function CustomerDetailsScreen({ route }) {
                   ? colors.lowStock
                   : colors.borderStrong;
 
+              const RepairCardWrapper = isJobDetail || !repair.id ? View : TouchableOpacity;
+              const repairCardWrapperProps =
+                isJobDetail || !repair.id
+                  ? {}
+                  : {
+                      activeOpacity: 0.78,
+                      onPress: () =>
+                        navigation.push('CustomerDetailsScreen', {
+                          customer,
+                          repairId: repair.id,
+                        }),
+                    };
+
               return (
-                <View
+                <RepairCardWrapper
                   key={repair.id ? `repair-${repair.id}` : `idx-${idx}`}
                   style={styles.deviceCard}
+                  {...repairCardWrapperProps}
                 >
                   <View style={[styles.accentStripe, { backgroundColor: stripeColor }]} />
                   <View style={styles.cardBodyInner}>
@@ -1102,7 +1206,12 @@ export default function CustomerDetailsScreen({ route }) {
                           <Text style={styles.devicePurposeText}>{repair.purpose}</Text>
                         ) : null}
                       </View>
-                      <StatusBadge label={badgeLabel} tone={badgeTone} />
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <StatusBadge label={badgeLabel} tone={badgeTone} />
+                        {!isJobDetail && repair.id ? (
+                          <Feather name="chevron-right" size={16} color={colors.textMuted} />
+                        ) : null}
+                      </View>
                     </View>
 
                     {/* Compact 2-Column Metadata Grid */}
@@ -1336,7 +1445,7 @@ export default function CustomerDetailsScreen({ route }) {
                       )}
                     </View>
                   </View>
-                </View>
+                </RepairCardWrapper>
               );
               })}
               <PaginationFooter
@@ -2231,6 +2340,46 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     marginBottom: 8,
     ...shadows.card,
+  },
+  registeredDeviceCardSelected: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primaryLight,
+  },
+  deviceRepairCountPill: {
+    backgroundColor: colors.primaryLight,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: borderRadius.full,
+  },
+  deviceRepairCountText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  enquiryToggleBtn: {
+    backgroundColor: colors.primaryLight,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: borderRadius.full,
+    borderWidth: 1,
+    borderColor: colors.primary,
+  },
+  enquiryToggleBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  deviceFilterChip: {
+    backgroundColor: colors.primaryLight,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: borderRadius.full,
+    marginRight: 8,
+  },
+  deviceFilterChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.primary,
   },
   registeredDeviceHeader: {
     flexDirection: 'row',
