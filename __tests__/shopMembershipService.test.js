@@ -13,6 +13,7 @@ import {
   switchShopViaInvite,
 } from '../services/ShopMembershipService';
 import { getRegistrationRequestStatus } from '../services/RegistrationService';
+import { evaluateOfflineGrace, getVerifiedSessionRecord } from '../services/AuthSessionService';
 
 jest.mock('../config/firebase', () => ({
   firestore: { name: 'mock-firestore' },
@@ -535,5 +536,32 @@ describe('ShopMembershipService', () => {
         invitedEmails: [],
       })
     );
+  });
+
+  it('falls back to offline grace when Firestore throws resource-exhausted', async () => {
+    const user = {
+      uid: 'owner-a',
+      email: 'ownera@gmail.com',
+      emailVerified: true,
+      providerData: [{ providerId: 'google.com' }],
+    };
+    getDocs.mockRejectedValueOnce({ code: 'resource-exhausted' });
+    getVerifiedSessionRecord.mockResolvedValueOnce({
+      registrationApproved: true,
+      shopId: 'owner-a',
+      shopName: 'Shop A',
+      role: 'owner',
+    });
+    evaluateOfflineGrace.mockResolvedValueOnce({ allowed: true, remainingMs: 1800000 });
+
+    const result = await resolveUserShopAccess(user, 1000);
+    expect(result).toEqual({
+      status: 'approved',
+      offline: true,
+      remainingMs: 1800000,
+      shopId: 'owner-a',
+      shopName: 'Shop A',
+      role: 'owner',
+    });
   });
 });

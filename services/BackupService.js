@@ -9,7 +9,7 @@ const BACKUP_META_PREFIX = '@cellventory_backup_meta_';
 export const BACKUP_CHUNK_CHAR_LIMIT = 200000;
 const FIRESTORE_BATCH_WRITE_LIMIT = 400;
 
-export const DEFAULT_AUTO_BACKUP_CHECK_INTERVAL_MS = 3600000; // 1 hour
+export const DEFAULT_AUTO_BACKUP_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 let activeAutoBackupPromise = null;
 

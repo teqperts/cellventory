@@ -188,8 +188,8 @@ describe('BackupService', () => {
       expect(shouldRunHourlyBackup(null, new Date('2026-11-28T10:00:00'))).toBe(true);
     });
 
-    it('returns false before one hour has elapsed since the last successful backup', () => {
-      const now = new Date('2026-11-28T10:59:59.000Z');
+    it('returns false before 24 hours have elapsed since the last successful backup', () => {
+      const now = new Date('2026-11-29T09:59:59.000Z');
       const earlier = new Date('2026-11-28T10:00:00.000Z');
       const meta = {
         timestamp: earlier.toISOString(),
@@ -197,8 +197,8 @@ describe('BackupService', () => {
       expect(shouldRunHourlyBackup(meta, now)).toBe(false);
     });
 
-    it('returns true once one hour has elapsed, including across a date boundary', () => {
-      const previousNight = new Date('2026-11-27T23:00:00.000Z');
+    it('returns true once 24 hours have elapsed, including across a date boundary', () => {
+      const previousNight = new Date('2026-11-26T23:00:00.000Z');
       const thisMorning = new Date('2026-11-28T00:00:00.000Z');
       const meta = {
         timestamp: previousNight.toISOString(),

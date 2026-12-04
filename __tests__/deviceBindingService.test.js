@@ -102,7 +102,7 @@ describe('DeviceBindingService', () => {
     expect(mockTransaction.set).not.toHaveBeenCalled();
   });
 
-  it('uses the recent secure binding verification between hourly checks', async () => {
+  it('uses the recent secure binding verification within the 24-hour window', async () => {
     mockSecureStoreMap.set('cellventory_installation_id', 'registered-install-id');
     mockSecureStoreMap.set(
       'cellventory_device_binding_store-uid',
@@ -110,9 +110,30 @@ describe('DeviceBindingService', () => {
     );
 
     await expect(
-      verifyDeviceBinding('store-uid', { nowMs: 2000 })
+      verifyDeviceBinding('store-uid', { nowMs: 1000 + 23 * 60 * 60 * 1000 })
     ).resolves.toEqual({ status: 'cached', lastVerifiedAt: 1000 });
 
     expect(mockRunTransaction).not.toHaveBeenCalled();
+  });
+
+  it('rethrows transient and quota Firestore errors without wrapping as device-binding-failed', async () => {
+    for (const code of ['resource-exhausted', 'aborted', 'failed-precondition', 'unavailable']) {
+      mockRunTransaction.mockRejectedValueOnce({ code });
+      await expect(
+        verifyDeviceBinding('store-uid', { nowMs: 2000, force: true })
+      ).rejects.toMatchObject({ code });
+    }
+  });
+
+  it('wraps non-transient Firestore errors like permission-denied as auth/device-binding-failed', async () => {
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    mockRunTransaction.mockRejectedValueOnce({ code: 'permission-denied', message: 'Missing permissions' });
+
+    await expect(
+      verifyDeviceBinding('store-uid', { nowMs: 2000, force: true })
+    ).rejects.toMatchObject({ code: 'auth/device-binding-failed' });
+
+    expect(warnSpy).toHaveBeenCalled();
+    warnSpy.mockRestore();
   });
 });

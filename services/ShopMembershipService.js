@@ -21,9 +21,12 @@ import {
 const SHOPS_COLLECTION = 'shops';
 
 const TRANSIENT_FIRESTORE_CODES = new Set([
+  'aborted',
   'cancelled',
   'deadline-exceeded',
+  'failed-precondition',
   'network-request-failed',
+  'resource-exhausted',
   'unavailable',
 ]);
 

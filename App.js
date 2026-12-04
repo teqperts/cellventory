@@ -22,6 +22,7 @@ import RegistrationStatusScreen from './screens/RegistrationStatusScreen';
 import {
   clearVerifiedSession,
   DEFAULT_SESSION_CHECK_INTERVAL_MS,
+  getVerifiedSessionRecord,
   verifyActiveSession,
 } from './services/AuthSessionService';
 import {
@@ -38,6 +39,7 @@ import { acceptShopInviteWithBackup } from './services/ShopSwitchService';
 import { startShopSync, stopShopSync, syncNow } from './services/SyncService';
 
 const Stack = createNativeStackNavigator();
+const FOREGROUND_REFRESH_COOLDOWN_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -92,6 +94,7 @@ export default function App() {
   const [inviteError, setInviteError] = useState('');
   const activeUidRef = useRef(null);
   const authStateVersionRef = useRef(0);
+  const lastForegroundRefreshAtRef = useRef(0);
 
   const runSessionVerification = useCallback(
     (forceDeviceCheck = false, shopMeta = {}) => {
@@ -111,7 +114,7 @@ export default function App() {
     [gate.shopId, gate.shopName, gate.role, gate.subscription]
   );
 
-  const refreshAuthGate = useCallback(async (firebaseUser = auth.currentUser) => {
+  const refreshAuthGate = useCallback(async (firebaseUser = auth.currentUser, { forceRefresh = false } = {}) => {
     if (!firebaseUser) return false;
     const currentVersion = ++authStateVersionRef.current;
     activeUidRef.current = firebaseUser.uid;
@@ -129,7 +132,34 @@ export default function App() {
     }
 
     try {
-      const access = await resolveUserShopAccess(firebaseUser);
+      let access = null;
+      let usedCachedAccess = false;
+      if (!forceRefresh) {
+        const cached = await getVerifiedSessionRecord(firebaseUser.uid);
+        const nowMs = Date.now();
+        const withinDailyWindow =
+          cached?.registrationApproved === true &&
+          Boolean(cached.shopId) &&
+          Number.isFinite(cached.lastVerifiedAt) &&
+          nowMs - cached.lastVerifiedAt < FOREGROUND_REFRESH_COOLDOWN_MS &&
+          (!Number.isFinite(cached.subscriptionExpiresAtMs) || nowMs <= cached.subscriptionExpiresAtMs);
+        if (withinDailyWindow) {
+          usedCachedAccess = true;
+          access = {
+            status: 'approved',
+            shopId: cached.shopId,
+            shopName: cached.shopName || 'Cellventory Store',
+            role: cached.role || 'owner',
+            subscription: Number.isFinite(cached.subscriptionExpiresAtMs)
+              ? { isActive: true, expiresAtMs: cached.subscriptionExpiresAtMs }
+              : null,
+          };
+        }
+      }
+
+      if (!access) {
+        access = await resolveUserShopAccess(firebaseUser);
+      }
       if (currentVersion !== authStateVersionRef.current) return false;
 
       if (access.status !== 'approved') {
@@ -142,7 +172,7 @@ export default function App() {
         return false;
       }
 
-      const verification = await runSessionVerification(true, {
+      const verification = await runSessionVerification(forceRefresh, {
         shopId: access.shopId,
         shopName: access.shopName,
         role: access.role,
@@ -155,6 +185,7 @@ export default function App() {
         ['valid', 'offline-grace'].includes(verification.status);
 
       if (sessionAllowed) {
+        lastForegroundRefreshAtRef.current = Date.now();
         setCurrentActor(firebaseUser.email || firebaseUser.uid);
         startShopSync({
           shopId: access.shopId,
@@ -191,13 +222,15 @@ export default function App() {
         checkAndRunHourlyAutoBackup(access.shopId).catch((error) =>
           console.warn('Auto backup check error:', error?.message || error)
         );
-        checkPendingShopInvite(firebaseUser, access.shopId)
-          .then((invite) => {
-            if (currentVersion === authStateVersionRef.current) {
-              setPendingInvite(invite);
-            }
-          })
-          .catch((error) => console.warn('Pending invite check error:', error?.message || error));
+        if (!usedCachedAccess) {
+          checkPendingShopInvite(firebaseUser, access.shopId)
+            .then((invite) => {
+              if (currentVersion === authStateVersionRef.current) {
+                setPendingInvite(invite);
+              }
+            })
+            .catch((error) => console.warn('Pending invite check error:', error?.message || error));
+        }
       } else {
         setPendingInvite(null);
       }
@@ -240,7 +273,7 @@ export default function App() {
       });
       setPendingInvite(null);
       setRemoteDataVersion((prev) => prev + 1);
-      await refreshAuthGate(auth.currentUser);
+      await refreshAuthGate(auth.currentUser, { forceRefresh: true });
     } catch (error) {
       setInviteError(
         error?.message || 'Backup failed. Your current shop data was not changed.'
@@ -275,6 +308,7 @@ export default function App() {
       }
 
       authStateVersionRef.current += 1;
+      lastForegroundRefreshAtRef.current = 0;
       stopShopSync();
       setCurrentActor('local');
       setSyncState({ status: 'idle', lastSyncedAt: null });
@@ -299,12 +333,15 @@ export default function App() {
 
   useEffect(() => {
     const appStateSubscription = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'active' && auth.currentUser) {
-        refreshAuthGate(auth.currentUser);
+      if (nextState !== 'active' || !auth.currentUser) return;
+      const elapsed = Date.now() - lastForegroundRefreshAtRef.current;
+      if (user && elapsed < FOREGROUND_REFRESH_COOLDOWN_MS) {
+        return;
       }
+      refreshAuthGate(auth.currentUser);
     });
     return () => appStateSubscription.remove();
-  }, [refreshAuthGate]);
+  }, [refreshAuthGate, user]);
 
   useEffect(() => {
     if (!user) return undefined;
@@ -367,7 +404,7 @@ export default function App() {
     content = (
       <AccessRequestScreen
         user={gate.user}
-        onSubmitted={() => refreshAuthGate(auth.currentUser)}
+        onSubmitted={() => refreshAuthGate(auth.currentUser, { forceRefresh: true })}
         onSignOut={handleSignOut}
       />
     );
@@ -382,7 +419,7 @@ export default function App() {
         role={gate.role}
         subscription={gate.subscription}
         errorMessage={gate.errorMessage}
-        onRefresh={() => refreshAuthGate(auth.currentUser)}
+        onRefresh={() => refreshAuthGate(auth.currentUser, { forceRefresh: true })}
         onSignOut={handleSignOut}
       />
     );

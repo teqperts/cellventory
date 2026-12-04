@@ -1,12 +1,14 @@
-import { onSnapshot, query, where, writeBatch } from 'firebase/firestore';
+import { getDocs, query, where, writeBatch } from 'firebase/firestore';
 
 import * as dbHelper from '../database/Helper';
 import {
   computeOverlapCursor,
   flushSyncOutbox,
   getSyncCursorKey,
+  LAST_AUTO_SYNC_AT_KEY,
   startShopSync,
   stopShopSync,
+  syncNow,
 } from '../services/SyncService';
 
 const mockExecAsync = jest.fn().mockResolvedValue(undefined);
@@ -129,12 +131,8 @@ describe('SyncService & Audit Columns', () => {
       { path: 'shops/shop-1/items' },
       { whereArgs: ['updated_on', '>', '2026-12-04T12:00:00.000Z'] }
     );
-    // Tables without a saved cursor attach directly on the collection ref
-    expect(onSnapshot).toHaveBeenCalledWith(
-      { path: 'shops/shop-1/customers' },
-      expect.any(Function),
-      expect.any(Function)
-    );
+    // Tables without a saved cursor query directly on the collection ref via getDocs
+    expect(getDocs).toHaveBeenCalledWith({ path: 'shops/shop-1/customers' });
   });
 
   it('clears sync cursors when switching shops', async () => {
@@ -189,5 +187,40 @@ describe('SyncService & Audit Columns', () => {
       expect.stringContaining('INSERT INTO sync_outbox'),
       expect.anything()
     );
+  });
+
+  it('pulls remote changes on demand when syncNow is called', async () => {
+    mockGetFirstAsync.mockImplementation(async (sql, params) => {
+      if (sql.includes('sync_meta') && params?.[0] === 'synced_shop_id') {
+        return { value: 'shop-1' };
+      }
+      return null;
+    });
+
+    await startShopSync({ shopId: 'shop-1' });
+    getDocs.mockClear();
+
+    await syncNow();
+    expect(getDocs).toHaveBeenCalledTimes(dbHelper.SYNC_TABLES_ORDER.length);
+  });
+
+  it('skips automatic Firestore sync on startShopSync when already synced within 24 hours', async () => {
+    const recentIso = new Date().toISOString();
+    mockGetFirstAsync.mockImplementation(async (sql, params) => {
+      if (sql.includes('sync_meta') && params?.[0] === 'synced_shop_id') {
+        return { value: 'shop-1' };
+      }
+      if (sql.includes('sync_meta') && params?.[0] === LAST_AUTO_SYNC_AT_KEY) {
+        return { value: recentIso };
+      }
+      return null;
+    });
+
+    await startShopSync({ shopId: 'shop-1' });
+    expect(getDocs).not.toHaveBeenCalled();
+
+    // Manual syncNow still pulls from Firestore on demand
+    await syncNow();
+    expect(getDocs).toHaveBeenCalledTimes(dbHelper.SYNC_TABLES_ORDER.length);
   });
 });

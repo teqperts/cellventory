@@ -3,7 +3,7 @@ import { collection, doc, runTransaction, serverTimestamp } from 'firebase/fires
 
 import { firestore } from '../config/firebase';
 
-export const DEVICE_BINDING_CHECK_INTERVAL_MS = 60 * 60 * 1000;
+export const DEVICE_BINDING_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 export const DEVICE_BINDING_ERROR_CODES = new Set([
   'auth/device-already-bound',
@@ -19,6 +19,11 @@ const TRANSIENT_FIRESTORE_CODES = new Set([
   'deadline-exceeded',
   'network-request-failed',
   'cancelled',
+  'aborted',
+  'failed-precondition',
+  'internal',
+  'unknown',
+  'resource-exhausted',
 ]);
 
 function getBindingStateKey(uid) {
@@ -42,7 +47,8 @@ function createSecureStoreError() {
 async function readSecureValue(key) {
   try {
     return await SecureStore.getItemAsync(key);
-  } catch {
+  } catch (error) {
+    console.warn('SecureStore read error:', error?.code || error?.message || error);
     throw createSecureStoreError();
   }
 }
@@ -50,14 +56,19 @@ async function readSecureValue(key) {
 async function writeSecureValue(key, value) {
   try {
     await SecureStore.setItemAsync(key, value);
-  } catch {
+  } catch (error) {
+    console.warn('SecureStore write error:', error?.code || error?.message || error);
     throw createSecureStoreError();
   }
 }
 
 function isTransientFirestoreError(error) {
   const code = String(error?.code || '').replace(/^firestore\//, '');
-  return TRANSIENT_FIRESTORE_CODES.has(code);
+  if (TRANSIENT_FIRESTORE_CODES.has(code) || code === 'auth/network-request-failed') {
+    return true;
+  }
+  const message = String(error?.message || '').toLowerCase();
+  return message.includes('client is offline') || message.includes('network error');
 }
 
 async function ensureSecureStoreAvailable() {
@@ -65,10 +76,12 @@ async function ensureSecureStoreAvailable() {
     if (typeof SecureStore.isAvailableAsync === 'function' && await SecureStore.isAvailableAsync()) {
       return;
     }
-  } catch {
+  } catch (error) {
+    console.warn('SecureStore availability error:', error?.code || error?.message || error);
     throw createSecureStoreError();
   }
 
+  console.warn('SecureStore reported unavailable on this device.');
   throw createSecureStoreError();
 }
 
@@ -169,6 +182,11 @@ export async function verifyDeviceBinding(uid, { nowMs = Date.now(), force = fal
       throw error;
     }
 
+    console.warn(
+      'Device binding verification failed:',
+      error?.code || 'unknown',
+      error?.message || error
+    );
     const bindingError = createDeviceBindingError(
       'auth/device-binding-failed',
       'Unable to verify this device. Connect to the internet and try again.'

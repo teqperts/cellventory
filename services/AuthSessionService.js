@@ -4,10 +4,7 @@ import * as SecureStore from 'expo-secure-store';
 import { getIdToken, reload, signOut } from 'firebase/auth';
 
 import { auth } from '../config/firebase';
-import {
-  DEVICE_BINDING_ERROR_CODES,
-  verifyDeviceBinding,
-} from './DeviceBindingService';
+import { verifyDeviceBinding } from './DeviceBindingService';
 
 export const DEFAULT_SESSION_CHECK_INTERVAL_MS = 30000;
 export const MAX_OFFLINE_GRACE_MS = 60 * 60 * 1000; // 1 hour
@@ -15,12 +12,17 @@ export const CLOCK_SKEW_TOLERANCE_MS = 5 * 60 * 1000; // 5 minutes tolerance for
 
 const TRUST_KEY_PREFIX = 'cellventory_session_trust_';
 
+const HARD_DEVICE_REVOCATION_CODES = new Set([
+  'auth/device-already-bound',
+  'auth/device-binding-reset',
+]);
+
 export const REVOKED_AUTH_CODES = new Set([
   'auth/user-disabled',
   'auth/user-not-found',
   'auth/user-token-expired',
   'auth/invalid-user-token',
-  ...DEVICE_BINDING_ERROR_CODES,
+  ...HARD_DEVICE_REVOCATION_CODES,
 ]);
 
 /**

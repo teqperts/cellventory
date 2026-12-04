@@ -74,6 +74,10 @@ describe('AuthSessionService', () => {
     expect(isRevokedAuthError({ code: 'auth/user-not-found' })).toBe(true);
     expect(isRevokedAuthError({ code: 'auth/user-token-expired' })).toBe(true);
     expect(isRevokedAuthError({ code: 'auth/invalid-user-token' })).toBe(true);
+    expect(isRevokedAuthError({ code: 'auth/device-already-bound' })).toBe(true);
+    expect(isRevokedAuthError({ code: 'auth/device-binding-reset' })).toBe(true);
+    expect(isRevokedAuthError({ code: 'auth/device-binding-failed' })).toBe(false);
+    expect(isRevokedAuthError({ code: 'auth/device-binding-storage-unavailable' })).toBe(false);
     expect(isRevokedAuthError({ code: 'auth/network-request-failed' })).toBe(false);
     expect(isRevokedAuthError(null)).toBe(false);
   });
@@ -315,5 +319,28 @@ describe('AuthSessionService', () => {
     expect(mockReload).toHaveBeenCalledTimes(1);
     expect(r1).toEqual({ status: 'valid', lastVerifiedAt: 1_700_000_000_000 });
     expect(r2).toEqual({ status: 'valid', lastVerifiedAt: 1_700_000_000_000 });
+  });
+
+  it('falls back to offline grace when device verification fails with resource-exhausted or device-binding-failed', async () => {
+    const verifiedAt = 1_700_000_000_000;
+    await recordVerifiedSession('u1', verifiedAt, {
+      deviceBindingVerified: true,
+      registrationApproved: true,
+    });
+    const mockAuth = { currentUser: { uid: 'u1' } };
+    const onRevoked = jest.fn();
+
+    for (const code of ['resource-exhausted', 'auth/device-binding-failed', 'auth/device-binding-storage-unavailable']) {
+      mockVerifyDeviceBinding.mockRejectedValueOnce({ code });
+      const res = await verifyApprovedSession(mockAuth, {
+        onRevoked,
+        nowMs: verifiedAt + 10 * 60 * 1000,
+      });
+
+      expect(mockSignOut).not.toHaveBeenCalled();
+      expect(onRevoked).not.toHaveBeenCalled();
+      expect(res.status).toBe('offline-grace');
+      expect(res.code).toBe(code);
+    }
   });
 });
