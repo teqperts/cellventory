@@ -52,32 +52,33 @@ export default function SearchResultsMeta({
   }
 
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled"
-      style={[styles.suggestionsScroll, style]}
-      contentContainerStyle={styles.suggestionsContent}
-    >
-      {suggestions.map((item) => (
-        <TouchableOpacity
-          key={item.query}
-          style={styles.suggestionChip}
-          onPress={() => onSelectSuggestion?.(item.query)}
-          activeOpacity={0.75}
-        >
-          {item.icon ? (
-            <Feather
-              name={item.icon}
-              size={11}
-              color={colors.textSecondary}
-              style={{ marginRight: 5 }}
-            />
-          ) : null}
-          <Text style={styles.suggestionText}>{item.label}</Text>
-        </TouchableOpacity>
-      ))}
-    </ScrollView>
+    <View style={[styles.suggestionsWrapper, style]}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.suggestionsContent}
+      >
+        {suggestions.map((item) => (
+          <TouchableOpacity
+            key={item.query}
+            style={styles.suggestionChip}
+            onPress={() => onSelectSuggestion?.(item.query)}
+            activeOpacity={0.75}
+          >
+            {item.icon ? (
+              <Feather
+                name={item.icon}
+                size={11}
+                color={colors.textSecondary}
+                style={{ marginRight: 5 }}
+              />
+            ) : null}
+            <Text style={styles.suggestionText}>{item.label}</Text>
+          </TouchableOpacity>
+        ))}
+      </ScrollView>
+    </View>
   );
 }
 
@@ -86,6 +87,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    flexShrink: 0,
     paddingHorizontal: layout.screenPaddingH,
     marginBottom: 8,
   },
@@ -119,12 +121,14 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: colors.textSecondary,
   },
-  suggestionsScroll: {
+  suggestionsWrapper: {
     flexGrow: 0,
+    flexShrink: 0,
     marginBottom: 8,
   },
   suggestionsContent: {
     paddingHorizontal: layout.screenPaddingH,
+    paddingVertical: 2,
     gap: 6,
   },
   suggestionChip: {
