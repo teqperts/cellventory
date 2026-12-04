@@ -1,7 +1,9 @@
 import {
   extractEnquiryPrefill,
   filterEnquiries,
+  isDefaultWalkInName,
   isUnconvertedEnquiry,
+  normalizeIdentifiedCustomerName,
   partitionCustomerRecords,
 } from '../utils/enquiries';
 
@@ -90,5 +92,30 @@ describe('enquiry lifecycle classification', () => {
     expect(filterEnquiries(enquiries, { search: '91234 56780' }).map((e) => e.id)).toEqual([7]);
     expect(filterEnquiries(enquiries, { search: 'imei:0123457' }).map((e) => e.id)).toEqual([7]);
     expect(filterEnquiries(enquiries, { search: 'Screen' }).map((e) => e.id)).toEqual([8]);
+  });
+
+  it('clears default Walk-in placeholder names in extractEnquiryPrefill and normalization helpers', () => {
+    expect(isDefaultWalkInName('Walk-in Customer')).toBe(true);
+    expect(isDefaultWalkInName('  walk-in enquiry ')).toBe(true);
+    expect(isDefaultWalkInName('Walk-in')).toBe(true);
+    expect(isDefaultWalkInName('Rahul Sharma')).toBe(false);
+
+    expect(normalizeIdentifiedCustomerName('Walk-in Customer')).toBe('');
+    expect(normalizeIdentifiedCustomerName('Walk-in Enquiry')).toBe('');
+    expect(normalizeIdentifiedCustomerName('  Priya  ')).toBe('Priya');
+
+    expect(
+      extractEnquiryPrefill({
+        customer_name: 'Walk-in Customer',
+        customer_phone: '9876543210',
+      }).name
+    ).toBe('');
+
+    expect(
+      extractEnquiryPrefill({
+        name: 'Walk-in Enquiry',
+        phone: '9876543210',
+      }).name
+    ).toBe('');
   });
 });

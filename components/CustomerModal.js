@@ -36,7 +36,25 @@ import {
   validateEntryIdentifier,
 } from '../database/Helper';
 import { cleanIMEI, formatIMEI, validateIMEI } from '../utils/imei';
-import { extractEnquiryPrefill } from '../utils/enquiries';
+import {
+  extractEnquiryPrefill,
+  isDefaultWalkInName,
+  normalizeIdentifiedCustomerName,
+} from '../utils/enquiries';
+
+export function validateIntakeCustomerName(actionType, customerName) {
+  if (actionType !== 'Repair' && actionType !== 'Purchase') {
+    return { valid: true, error: '' };
+  }
+  const cleanName = String(customerName || '').trim();
+  if (!cleanName || isDefaultWalkInName(cleanName)) {
+    return {
+      valid: false,
+      error: `Customer name is required for a ${actionType === 'Repair' ? 'Repair job' : 'Purchase'}.`,
+    };
+  }
+  return { valid: true, error: '' };
+}
 
 export const ACTION_TYPES = [
   { id: 'Enquiry', label: 'Enquiry', icon: 'help-circle', color: colors.lowStock, bg: colors.lowStockBg, border: colors.lowStock },
@@ -241,15 +259,21 @@ export default function CustomerModal({
     const prefill = extractEnquiryPrefill(enquiry);
     setActiveEnquiry(enquiry);
     setActionType(targetAction);
-    setMatchedCustomer((prev) =>
-      prev || {
+    setMatchedCustomer((prev) => {
+      if (prev && normalizeIdentifiedCustomerName(prev.name)) {
+        return prev;
+      }
+      return {
         id: enquiry.customer_id || null,
-        name: prefill.name || 'Walk-in Customer',
+        name: prefill.name,
         phone: prefill.phone,
         alt_phone: prefill.altPhone,
         device_model: prefill.deviceModel,
-      }
-    );
+      };
+    });
+
+    // Clear default Walk-in Customer or populate real customer name from enquiry
+    setCustomerName(prefill.name);
 
     if (prefill.phone && !phone) setPhone(prefill.phone);
     if (prefill.altPhone && !altPhone) setAltPhone(prefill.altPhone);
@@ -291,6 +315,12 @@ export default function CustomerModal({
         const exact = matches.find((m) => m.phone === cleanDigits) || matches[0];
         if (exact) {
           setMatchedCustomer(exact);
+          const identifiedName = normalizeIdentifiedCustomerName(exact.name);
+          if (identifiedName && (!customerName.trim() || isDefaultWalkInName(customerName))) {
+            setCustomerName(identifiedName);
+          } else if (!identifiedName && isDefaultWalkInName(customerName)) {
+            setCustomerName('');
+          }
           if (exact.alt_phone && !altPhone) setAltPhone(exact.alt_phone);
           if (!enquiryDevice && exact.device_model) setEnquiryDevice(exact.device_model);
           if (!repairDevice && exact.device_model) setRepairDevice(exact.device_model);
@@ -319,6 +349,12 @@ export default function CustomerModal({
         const deviceOwner = await getDeviceByIMEI(cleaned);
         if (deviceOwner) {
           setMatchedCustomer(deviceOwner);
+          const identifiedName = normalizeIdentifiedCustomerName(deviceOwner.name);
+          if (identifiedName && (!customerName.trim() || isDefaultWalkInName(customerName))) {
+            setCustomerName(identifiedName);
+          } else if (!identifiedName && isDefaultWalkInName(customerName)) {
+            setCustomerName('');
+          }
           if (!phone && deviceOwner.phone) setPhone(deviceOwner.phone);
           if (!altPhone && deviceOwner.alt_phone) setAltPhone(deviceOwner.alt_phone);
           if (!enquiryDevice && deviceOwner.device_model) setEnquiryDevice(deviceOwner.device_model);
@@ -399,6 +435,11 @@ export default function CustomerModal({
         return false;
       }
     } else if (actionType === 'Repair') {
+      const nameCheck = validateIntakeCustomerName(actionType, customerName);
+      if (!nameCheck.valid) {
+        setErrorMessage(nameCheck.error);
+        return false;
+      }
       if (cleanPhoneDigits.length < 10) {
         setErrorMessage('A valid 10-digit Mobile Number is required for a Repair job.');
         return false;
@@ -417,6 +458,11 @@ export default function CustomerModal({
         return false;
       }
     } else if (actionType === 'Purchase') {
+      const nameCheck = validateIntakeCustomerName(actionType, customerName);
+      if (!nameCheck.valid) {
+        setErrorMessage(nameCheck.error);
+        return false;
+      }
       if (cleanPhoneDigits.length < 10) {
         setErrorMessage('A valid 10-digit Mobile Number is required for a Purchase.');
         return false;
@@ -465,7 +511,10 @@ export default function CustomerModal({
       const cleanPhoneDigits = phone.replace(/[^0-9]/g, '');
       const cleanAltPhoneDigits = altPhone.replace(/[^0-9]/g, '');
       const cleanImeiDigits = cleanIMEI(imei);
-      const finalName = matchedCustomer?.name || 'Walk-in Customer';
+      const finalName =
+        actionType === 'Enquiry'
+          ? customerName.trim() || normalizeIdentifiedCustomerName(matchedCustomer?.name) || 'Walk-in Customer'
+          : customerName.trim();
 
       if (actionType === 'Enquiry') {
         const dev = enquiryDevice.trim() || repairDevice.trim() || matchedCustomer?.device_model || '';
@@ -497,7 +546,7 @@ export default function CustomerModal({
           const converted = await convertEnquiryToRepair(inquiryIdForRepair, {
             phone: cleanPhoneDigits || repairCustomer?.customer_phone || repairCustomer?.phone || '',
             alt_phone: cleanAltPhoneDigits || repairCustomer?.alt_phone || '',
-            name: repairCustomer?.customer_name || repairCustomer?.name || finalName,
+            name: finalName,
             status: 'In Progress',
             device_model: dev,
             imei: cleanImeiDigits || repairCustomer?.imei || '',
@@ -605,10 +654,13 @@ export default function CustomerModal({
         const inquiryIdForSale = effectiveInquiryId || null;
 
         const ensuredCustomer =
-          saleCustomer && saleCustomer.id && !effectiveInquiryId
+          saleCustomer &&
+          saleCustomer.id &&
+          !effectiveInquiryId &&
+          saleCustomer.name === finalName
             ? saleCustomer
             : await findOrCreateCustomer({
-                name: saleCustomer?.customer_name || saleCustomer?.name || finalName,
+                name: finalName,
                 phone: cleanPhoneDigits,
                 alt_phone: cleanAltPhoneDigits,
               });
@@ -789,15 +841,15 @@ export default function CustomerModal({
                 <Text style={styles.sectionTitle}>1. Customer / Device Identifier (Either Required)</Text>
               </View>
 
-              {matchedCustomer && (
+              {matchedCustomer && normalizeIdentifiedCustomerName(matchedCustomer.name) ? (
                 <View style={styles.matchBadge}>
                   <Feather name="check-circle" size={13} color={colors.inStock} style={{ marginRight: 5 }} />
                   <Text style={styles.matchText}>
-                    Known: <Text style={{ fontWeight: '800' }}>{matchedCustomer.name}</Text>
+                    Known: <Text style={{ fontWeight: '800' }}>{normalizeIdentifiedCustomerName(matchedCustomer.name)}</Text>
                     {matchedCustomer.device_model ? ` • ${matchedCustomer.device_model}` : ''}
                   </Text>
                 </View>
-              )}
+              ) : null}
 
               {activeEnquiry && !sourceInquiryId && (
                 <View style={styles.convertingBanner}>
@@ -820,6 +872,28 @@ export default function CustomerModal({
                   </TouchableOpacity>
                 </View>
               )}
+
+              {/* Customer Name */}
+              <Text style={styles.fieldLabel}>
+                {actionType === 'Enquiry' ? 'Customer Name (Optional)' : 'Customer Name *'}
+              </Text>
+              <View style={styles.inputWrap}>
+                <Feather name="user" size={15} color={colors.textMuted} style={styles.inputIcon} />
+                <TextInput
+                  style={styles.textInput}
+                  placeholder={
+                    actionType === 'Enquiry'
+                      ? 'e.g. Rahul Sharma (defaults to Walk-in Customer)'
+                      : 'e.g. Rahul Sharma (Required)'
+                  }
+                  value={customerName}
+                  onChangeText={(val) => {
+                    setCustomerName(val);
+                    setErrorMessage('');
+                  }}
+                  placeholderTextColor={colors.textMuted}
+                />
+              </View>
 
               {/* Mobile Input */}
               <Text style={styles.fieldLabel}>Mobile Number (10 Digits)</Text>

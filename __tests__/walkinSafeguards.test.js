@@ -44,7 +44,10 @@ jest.mock('@expo/vector-icons', () => ({
   Ionicons: 'Ionicons',
 }));
 
-import { buildJobSheetWhatsAppMessage } from '../components/CustomerModal';
+import {
+  buildJobSheetWhatsAppMessage,
+  validateIntakeCustomerName,
+} from '../components/CustomerModal';
 import * as dbHelper from '../database/Helper';
 
 // Mock expo-sqlite
@@ -165,6 +168,25 @@ describe('Walk-in Customer Intake Safeguards & 1-Tap Job Sheet', () => {
         expect.stringContaining('INSERT INTO customers'),
         expect.arrayContaining(['9876543210', '9876500000'])
       );
+    });
+  });
+
+  describe('Mandatory Customer Name for Repair & Purchase Intake', () => {
+    it('requires a non-empty, non-walk-in customer name for Repair and Purchase', () => {
+      expect(validateIntakeCustomerName('Repair', '').valid).toBe(false);
+      expect(validateIntakeCustomerName('Repair', '   ').valid).toBe(false);
+      expect(validateIntakeCustomerName('Repair', 'Walk-in Customer').valid).toBe(false);
+      expect(validateIntakeCustomerName('Repair', 'walk-in enquiry').valid).toBe(false);
+      expect(validateIntakeCustomerName('Repair', 'Rahul Sharma').valid).toBe(true);
+
+      expect(validateIntakeCustomerName('Purchase', '').valid).toBe(false);
+      expect(validateIntakeCustomerName('Purchase', 'Walk-in Customer').valid).toBe(false);
+      expect(validateIntakeCustomerName('Purchase', 'Amit Verma').valid).toBe(true);
+    });
+
+    it('keeps customer name optional for Enquiry', () => {
+      expect(validateIntakeCustomerName('Enquiry', '').valid).toBe(true);
+      expect(validateIntakeCustomerName('Enquiry', 'Walk-in Customer').valid).toBe(true);
     });
   });
 });

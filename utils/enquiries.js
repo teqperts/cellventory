@@ -21,6 +21,27 @@ export function partitionCustomerRecords(records = []) {
   );
 }
 
+const DEFAULT_WALKIN_NAMES = new Set([
+  'walk-in customer',
+  'walk-in enquiry',
+  'walk-in',
+]);
+
+/**
+ * Returns true if the given customer name is a default walk-in placeholder.
+ */
+export function isDefaultWalkInName(name) {
+  return DEFAULT_WALKIN_NAMES.has(String(name || '').trim().toLowerCase());
+}
+
+/**
+ * Clears default walk-in placeholder names to an empty string, preserving real names.
+ */
+export function normalizeIdentifiedCustomerName(name) {
+  const trimmed = String(name || '').trim();
+  return isDefaultWalkInName(trimmed) ? '' : trimmed;
+}
+
 /**
  * Extracts normalized form prefill values from an enquiry or customer record
  * for converting an enquiry into a Repair or Purchase.
@@ -57,7 +78,7 @@ export function extractEnquiryPrefill(record) {
       : '';
 
   return {
-    name: record.customer_name || record.name || '',
+    name: normalizeIdentifiedCustomerName(record.customer_name || record.name),
     phone: record.customer_phone || record.phone || '',
     altPhone: record.alt_phone || '',
     imei: record.imei || record.displayImei || '',
