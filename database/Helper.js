@@ -930,12 +930,30 @@ export async function getAllSales(limit = 50) {
 }
 
 
-export async function getSalesByCustomerId(customerId) {
-  if (!customerId) return [];
+export async function getSalesByCustomerId(customerId, phone = '') {
+  const cleanDigits = String(phone || '').replace(/\D/g, '');
+  if (!customerId && cleanDigits.length < 6) return [];
   const db = await getDatabase();
+  if (customerId && cleanDigits.length >= 6) {
+    return await db.getAllAsync(
+      `SELECT * FROM sales
+       WHERE customer_id = ?
+          OR (customer_id IS NULL AND REPLACE(REPLACE(REPLACE(customer_phone, ' ', ''), '-', ''), '+', '') LIKE ?)
+       ORDER BY id DESC`,
+      [customerId, `%${cleanDigits.slice(-10)}`]
+    );
+  }
+  if (customerId) {
+    return await db.getAllAsync(
+      'SELECT * FROM sales WHERE customer_id = ? ORDER BY id DESC',
+      [customerId]
+    );
+  }
   return await db.getAllAsync(
-    'SELECT * FROM sales WHERE customer_id = ? ORDER BY id DESC',
-    [customerId]
+    `SELECT * FROM sales
+     WHERE REPLACE(REPLACE(REPLACE(customer_phone, ' ', ''), '-', ''), '+', '') LIKE ?
+     ORDER BY id DESC`,
+    [`%${cleanDigits.slice(-10)}`]
   );
 }
 
@@ -1492,6 +1510,34 @@ export async function getOpenEnquiries() {
      WHERE status NOT IN ('Converted', 'converted', 'Closed', 'closed')
        AND (closed_at IS NULL OR closed_at = '')
      ORDER BY id DESC`
+  );
+}
+
+export async function getEnquiriesByCustomerId(customerId, phone = '', altPhone = '') {
+  const phones = [phone, altPhone]
+    .map((p) => String(p || '').replace(/\D/g, ''))
+    .filter((d) => d.length >= 6)
+    .map((d) => d.slice(-10));
+  if (!customerId && phones.length === 0) return [];
+
+  const clauses = [];
+  const params = [];
+  if (customerId) {
+    clauses.push('customer_id = ?');
+    params.push(customerId);
+  }
+  for (const p of phones) {
+    clauses.push(
+      "REPLACE(REPLACE(REPLACE(customer_phone, ' ', ''), '-', ''), '+', '') LIKE ?",
+      "REPLACE(REPLACE(REPLACE(alt_phone, ' ', ''), '-', ''), '+', '') LIKE ?"
+    );
+    params.push(`%${p}`, `%${p}`);
+  }
+
+  const db = await getDatabase();
+  return await db.getAllAsync(
+    `SELECT * FROM enquiries WHERE (${clauses.join(' OR ')}) ORDER BY id DESC`,
+    params
   );
 }
 

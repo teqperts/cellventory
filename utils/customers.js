@@ -22,10 +22,11 @@ export function formatINR(amount) {
 }
 
 /**
- * Matches open enquiries belonging to a customer by customer_id or normalized phone.
+ * Matches all enquiries (open, converted, and closed) belonging to a customer
+ * by customer_id or normalized phone/alt_phone.
  */
-export function matchCustomerOpenEnquiries(openEnquiries = [], customer = null) {
-  if (!customer || !Array.isArray(openEnquiries) || openEnquiries.length === 0) {
+export function matchCustomerAllEnquiries(enquiries = [], customer = null) {
+  if (!customer || !Array.isArray(enquiries) || enquiries.length === 0) {
     return [];
   }
 
@@ -36,12 +37,8 @@ export function matchCustomerOpenEnquiries(openEnquiries = [], customer = null) 
     )
   );
 
-  return openEnquiries.filter((enq) => {
+  return enquiries.filter((enq) => {
     if (!enq) return false;
-    if (isClosedEnquiryStatus(enq.status, enq.closed_at, enq.converted_repair_id)) {
-      return false;
-    }
-
     if (custId && enq.customer_id != null && String(enq.customer_id) === custId) {
       return true;
     }
@@ -53,6 +50,15 @@ export function matchCustomerOpenEnquiries(openEnquiries = [], customer = null) 
       (enqAlt.length >= 6 && custPhones.has(enqAlt))
     );
   });
+}
+
+/**
+ * Matches open enquiries belonging to a customer by customer_id or normalized phone.
+ */
+export function matchCustomerOpenEnquiries(openEnquiries = [], customer = null) {
+  return matchCustomerAllEnquiries(openEnquiries, customer).filter(
+    (enq) => !isClosedEnquiryStatus(enq.status, enq.closed_at, enq.converted_repair_id)
+  );
 }
 
 /**
@@ -363,4 +369,120 @@ export function filterCustomers(unifiedCustomers = [], { search = '', filter = '
   }
 
   return matched.map((entry) => entry.item);
+}
+
+/**
+ * Builds a unified chronological payment & billing history from a customer's
+ * repairs (advances, delivery settlements, pending balances) and purchases (sales).
+ */
+export function buildCustomerPaymentHistory(repairs = [], sales = []) {
+  const entries = [];
+  let totalRepairBilled = 0;
+  let totalRepairPaid = 0;
+  let totalPurchasesSpend = 0;
+
+  (repairs || []).forEach((r) => {
+    if (!r) return;
+    const isRInquiry =
+      r.isInquiry ||
+      r.status === 'Inquiry' ||
+      r.status === 'Enquiry' ||
+      (r.purpose &&
+        (r.purpose.toLowerCase().includes('inquiry') ||
+          r.purpose.toLowerCase().includes('enquiry')));
+    if (isRInquiry) return;
+
+    const est = parseFloat(r.estimated_cost) || 0;
+    const rawAdv = parseFloat(r.advance_paid) || 0;
+    const isDelivered = r.status === 'Delivered';
+    const paidAmount = isDelivered ? Math.max(est, rawAdv) : rawAdv;
+    const dueAmount = isDelivered ? 0 : Math.max(0, est - rawAdv);
+
+    totalRepairBilled += est;
+    totalRepairPaid += paidAmount;
+
+    if (est <= 0 && paidAmount <= 0) return;
+
+    const tokenLabel = r.id != null ? `Token #${String(r.id).padStart(3, '0')}` : 'Repair';
+    const deviceLabel = r.device_model || 'Repair Job';
+    const dateStr = isDelivered
+      ? r.updated_at || r.created_at || r.delivery_date || ''
+      : r.created_at || r.updated_at || r.delivery_date || '';
+
+    if (isDelivered && paidAmount > 0) {
+      entries.push({
+        id: `repair-pay-${r.id}`,
+        type: 'repair_settlement',
+        title: deviceLabel,
+        subtitle: `${tokenLabel} · Settled on Delivery`,
+        amount: paidAmount,
+        dueAmount: 0,
+        status: 'Paid',
+        tone: 'success',
+        date: dateStr,
+      });
+    } else if (rawAdv > 0) {
+      entries.push({
+        id: `repair-adv-${r.id}`,
+        type: 'repair_advance',
+        title: deviceLabel,
+        subtitle:
+          dueAmount > 0
+            ? `${tokenLabel} · Advance Paid · Due ${formatINR(dueAmount)}`
+            : `${tokenLabel} · Advance Paid`,
+        amount: rawAdv,
+        dueAmount,
+        status: dueAmount > 0 ? 'Partial' : 'Paid',
+        tone: dueAmount > 0 ? 'warning' : 'success',
+        date: dateStr,
+      });
+    } else if (dueAmount > 0) {
+      entries.push({
+        id: `repair-due-${r.id}`,
+        type: 'repair_due',
+        title: deviceLabel,
+        subtitle: `${tokenLabel} · Payment Pending`,
+        amount: dueAmount,
+        dueAmount,
+        status: 'Due',
+        tone: 'danger',
+        date: dateStr,
+      });
+    }
+  });
+
+  (sales || []).forEach((s) => {
+    if (!s) return;
+    const price = parseFloat(s.sold_price) || 0;
+    totalPurchasesSpend += price;
+    const mode = s.payment_mode || 'Cash';
+    entries.push({
+      id: `sale-pay-${s.id}`,
+      type: 'purchase',
+      title: s.item_name || 'Purchase',
+      subtitle: `Qty ${s.quantity || 1} · ${mode}`,
+      amount: price,
+      dueAmount: 0,
+      paymentMode: mode,
+      status: 'Paid',
+      tone: 'success',
+      date: s.created_at || '',
+    });
+  });
+
+  entries.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+
+  const totalRepairDue = Math.max(0, totalRepairBilled - totalRepairPaid);
+  const totalBilled = totalRepairBilled + totalPurchasesSpend;
+  const totalPaid = totalRepairPaid + totalPurchasesSpend;
+
+  return {
+    entries,
+    totalRepairBilled,
+    totalRepairPaid,
+    totalRepairDue,
+    totalPurchasesSpend,
+    totalBilled,
+    totalPaid,
+  };
 }

@@ -6,7 +6,6 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
-  Linking,
   RefreshControl,
   StyleSheet,
   Text,
@@ -108,72 +107,10 @@ export default function CustomersScreen() {
     [customers, search, activeFilter]
   );
 
-  const handleCall = (phone) => {
-    if (!phone) {
-      Alert.alert('No Phone', 'No mobile number recorded for this customer.');
-      return;
-    }
-    const clean = phone.replace(/[^0-9+]/g, '');
-    Linking.openURL(`tel:${clean}`).catch(() => {
-      Alert.alert('Error', 'Unable to make phone call.');
-    });
-  };
-
-  const handleWhatsApp = (name, phone, device) => {
-    if (!phone) {
-      Alert.alert('No Phone', 'No mobile number recorded for this customer.');
-      return;
-    }
-    const cleanDigits = phone.replace(/\D/g, '');
-    const finalPhone = cleanDigits.length === 10 ? `91${cleanDigits}` : cleanDigits;
-    const msg = encodeURIComponent(
-      `Hello ${name || 'Customer'}, greetings from Cellventory${
-        device ? ` regarding your ${device}` : ''
-      }.`
-    );
-    Linking.openURL(`https://wa.me/${finalPhone}?text=${msg}`).catch(() => {
-      Alert.alert('Error', 'Unable to open WhatsApp.');
-    });
-  };
-
-  const handleConvertInquiry = (item) => {
-    const enq = item.primaryEnquiry || item;
-    setCustomerModalConfig({
-      mode: 'create',
-      initialAction: 'Repair',
-      initialCustomer: {
-        ...item,
-        device_model: enq.device_model || item.device_model || '',
-        imei: enq.imei || item.imei || '',
-        notes: enq.notes || item.notes || '',
-        estimated_cost: enq.estimated_cost || item.estimated_cost || '',
-      },
-      sourceInquiryId: enq.id || item.id,
-    });
-  };
-
-  const handleOpenRepairView = (customer) => {
-    navigation.navigate('CustomerDetailsScreen', {
-      customer,
-      repairId: customer.primaryRepair?.id,
-    });
-  };
-
   const renderCustomerCard = ({ item }) => (
     <CustomerCard
       item={item}
       onPress={(cust) => navigation.navigate('CustomerDetailsScreen', { customer: cust })}
-      onCall={handleCall}
-      onWhatsApp={handleWhatsApp}
-      onAddPhone={(cust) =>
-        setCustomerModalConfig({
-          mode: 'edit',
-          initialCustomer: cust,
-        })
-      }
-      onOpenRepair={handleOpenRepairView}
-      onConvertInquiry={handleConvertInquiry}
-      matchReason={search.trim() ? item._matchReason : null}
     />
   );
 

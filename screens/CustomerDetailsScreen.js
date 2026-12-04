@@ -25,14 +25,18 @@ import {
   deleteRepair,
   formatTokenNumber,
   getCustomerById,
+  getDevicesByCustomerId,
+  getEnquiriesByCustomerId,
   getEnquiryById,
-  getOpenEnquiries,
   getRepairsByCustomerId,
   getSalesByCustomerId,
   updateRepairStatus,
 } from '../database/Helper';
-import { formatINR, matchCustomerOpenEnquiries } from '../utils/customers';
-import { isUnconvertedEnquiry } from '../utils/enquiries';
+import {
+  buildCustomerPaymentHistory,
+  formatINR,
+  matchCustomerAllEnquiries,
+} from '../utils/customers';
 import { formatIMEI } from '../utils/imei';
 
 const normalizeEnquiryProfile = (enq) => {
@@ -72,9 +76,10 @@ export default function CustomerDetailsScreen({ route }) {
   const [customer, setCustomer] = useState(
     isEnquiryRoute ? normalizeEnquiryProfile(incomingEnquiry || incomingParam) : incomingParam
   );
+  const [devices, setDevices] = useState([]);
   const [repairs, setRepairs] = useState([]);
   const [purchases, setPurchases] = useState([]);
-  const [openEnquiries, setOpenEnquiries] = useState([]);
+  const [enquiries, setEnquiries] = useState([]);
   const [loadingRepairs, setLoadingRepairs] = useState(false);
   const [addDeviceVisible, setAddDeviceVisible] = useState(false);
   const [customerModalConfig, setCustomerModalConfig] = useState(null);
@@ -119,8 +124,9 @@ export default function CustomerDetailsScreen({ route }) {
         } else {
           setRepairs([]);
         }
+        setDevices([]);
         setPurchases([]);
-        setOpenEnquiries([]);
+        setEnquiries([]);
       } catch (e) {
         console.error('Error loading enquiry details:', e);
       } finally {
@@ -141,13 +147,7 @@ export default function CustomerDetailsScreen({ route }) {
 
     try {
       setLoadingRepairs(true);
-      const [latestCust, deviceRepairs, customerSales, allOpenEnqs] = await Promise.all([
-        getCustomerById(custId),
-        getRepairsByCustomerId(custId),
-        isJobDetail ? Promise.resolve([]) : getSalesByCustomerId(custId),
-        isJobDetail ? Promise.resolve([]) : getOpenEnquiries(),
-      ]);
-
+      const latestCust = await getCustomerById(custId);
       const resolvedCust = latestCust || route.params?.customer || customer;
       if (latestCust) {
         setCustomer(latestCust);
@@ -155,17 +155,31 @@ export default function CustomerDetailsScreen({ route }) {
         setCustomer(route.params.customer);
       }
 
+      const resolvedPhone = resolvedCust?.phone || '';
+      const resolvedAltPhone = resolvedCust?.alt_phone || '';
+
+      const [deviceRepairs, customerDevices, customerSales, customerEnquiries] = await Promise.all([
+        getRepairsByCustomerId(custId),
+        isJobDetail ? Promise.resolve([]) : getDevicesByCustomerId(custId),
+        isJobDetail ? Promise.resolve([]) : getSalesByCustomerId(custId, resolvedPhone),
+        isJobDetail
+          ? Promise.resolve([])
+          : getEnquiriesByCustomerId(custId, resolvedPhone, resolvedAltPhone),
+      ]);
+
       if (isJobDetail) {
         const selectedRepair = deviceRepairs?.find(
           (repair) => String(repair.id) === String(selectedRepairId)
         );
+        setDevices([]);
         setRepairs(selectedRepair ? [selectedRepair] : []);
         setPurchases([]);
-        setOpenEnquiries([]);
+        setEnquiries([]);
       } else {
+        setDevices(customerDevices || []);
         setRepairs(deviceRepairs || []);
         setPurchases(customerSales || []);
-        setOpenEnquiries(matchCustomerOpenEnquiries(allOpenEnqs || [], resolvedCust));
+        setEnquiries(matchCustomerAllEnquiries(customerEnquiries || [], resolvedCust));
       }
     } catch (e) {
       console.error('Error loading customer details:', e);
@@ -227,8 +241,13 @@ export default function CustomerDetailsScreen({ route }) {
     (sum, s) => sum + (parseFloat(s.sold_price) || 0),
     0
   );
+  const paymentSummary = buildCustomerPaymentHistory(repairs, purchases);
+  const openEnquiries = enquiries.filter((enq) => {
+    const st = String(enq?.status || '').toLowerCase();
+    return st !== 'converted' && st !== 'closed' && !enq?.closed_at;
+  });
 
-  const isEnquiryProfile = isEnquiryRoute || isUnconvertedEnquiry(customer);
+  const isEnquiryProfile = isEnquiryRoute;
   const isConvertedEnquiryProfile =
     isEnquiryProfile &&
     (String(customer?.status || '').toLowerCase() === 'converted' ||
@@ -529,6 +548,17 @@ export default function CustomerDetailsScreen({ route }) {
                       <>
                         <View style={styles.infoPill}>
                           <Feather
+                            name="smartphone"
+                            size={10}
+                            color={colors.primary}
+                            style={{ marginRight: 4 }}
+                          />
+                          <Text style={styles.infoPillText}>
+                            {devices.length} {devices.length === 1 ? 'Device' : 'Devices'}
+                          </Text>
+                        </View>
+                        <View style={styles.infoPill}>
+                          <Feather
                             name="tool"
                             size={10}
                             color={colors.primary}
@@ -536,6 +566,17 @@ export default function CustomerDetailsScreen({ route }) {
                           />
                           <Text style={styles.infoPillText}>
                             {repairs.length} {repairs.length === 1 ? 'Repair' : 'Repairs'}
+                          </Text>
+                        </View>
+                        <View style={styles.infoPill}>
+                          <Feather
+                            name="help-circle"
+                            size={10}
+                            color={colors.primary}
+                            style={{ marginRight: 4 }}
+                          />
+                          <Text style={styles.infoPillText}>
+                            {enquiries.length} {enquiries.length === 1 ? 'Enquiry' : 'Enquiries'}
                           </Text>
                         </View>
                         <View style={styles.infoPill}>
@@ -552,8 +593,7 @@ export default function CustomerDetailsScreen({ route }) {
                         {openEnquiries.length > 0 && (
                           <View style={styles.openEnquiryCountPill}>
                             <Text style={styles.openEnquiryCountText}>
-                              {openEnquiries.length} Open{' '}
-                              {openEnquiries.length === 1 ? 'Enquiry' : 'Enquiries'}
+                              {openEnquiries.length} Open
                             </Text>
                           </View>
                         )}
@@ -667,13 +707,13 @@ export default function CustomerDetailsScreen({ route }) {
                 <View style={styles.khataGrid}>
                   <View style={styles.khataCol}>
                     <Text style={styles.khataLabel}>Total Billed</Text>
-                    <Text style={styles.khataValue}>{formatINR(totalEstimated)}</Text>
+                    <Text style={styles.khataValue}>{formatINR(paymentSummary.totalBilled)}</Text>
                   </View>
                   <View style={styles.khataDivider} />
                   <View style={styles.khataCol}>
-                    <Text style={styles.khataLabel}>Advance Paid</Text>
+                    <Text style={styles.khataLabel}>Total Paid</Text>
                     <Text style={[styles.khataValue, { color: colors.inStock }]}>
-                      {formatINR(totalAdvance)}
+                      {formatINR(paymentSummary.totalPaid)}
                     </Text>
                   </View>
                   <View style={styles.khataDivider} />
@@ -694,80 +734,189 @@ export default function CustomerDetailsScreen({ route }) {
           </>
         )}
 
-        {/* Highlighted Open Enquiries Section */}
-        {!isJobDetail && !isEnquiryProfile && openEnquiries.length > 0 && (
+        {/* Registered Devices Section */}
+        {!isJobDetail && !isEnquiryProfile && (
           <View style={styles.sectionBlock}>
             <View style={styles.sectionHeaderRow}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <Text style={styles.sectionTitle}>Open Enquiries</Text>
-                <View style={styles.openEnquiryCountPill}>
-                  <Text style={styles.openEnquiryCountText}>Action Needed</Text>
-                </View>
+              <View>
+                <Text style={styles.sectionTitle}>Devices</Text>
+                <Text style={styles.sectionSubtitle}>
+                  {devices.length} {devices.length === 1 ? 'device' : 'devices'} registered
+                </Text>
               </View>
             </View>
 
-            {openEnquiries.map((enq) => (
-              <View key={`open-enq-${enq.id}`} style={styles.highlightEnquiryCard}>
-                <View style={[styles.accentStripe, { backgroundColor: colors.lowStock }]} />
-                <View style={styles.cardBodyInner}>
-                  <View style={styles.deviceCardHeader}>
+            {devices.length === 0 ? (
+              <View style={styles.emptyCardCompact}>
+                <Feather
+                  name="smartphone"
+                  size={16}
+                  color={colors.textMuted}
+                  style={{ marginRight: 8 }}
+                />
+                <Text style={styles.emptyCardSub}>No devices registered for this customer.</Text>
+              </View>
+            ) : (
+              devices.map((dev, idx) => (
+                <View
+                  key={dev.id ? `dev-${dev.id}` : `dev-idx-${idx}`}
+                  style={styles.registeredDeviceCard}
+                >
+                  <View style={styles.registeredDeviceHeader}>
                     <View style={{ flex: 1, marginRight: 8 }}>
-                      <Text style={styles.deviceModelText} numberOfLines={1}>
-                        {enq.device_model || 'General Enquiry'}
+                      <Text style={styles.registeredDeviceTitle} numberOfLines={1}>
+                        {dev.brand ? `${dev.brand} ` : ''}
+                        {dev.model || 'Unknown Device'}
                       </Text>
-                      {enq.created_at ? (
-                        <Text style={styles.devicePurposeText}>
-                          Logged {formatDateLabel(enq.created_at)}
-                        </Text>
+                      {dev.device_type ? (
+                        <Text style={styles.registeredDeviceMeta}>{dev.device_type}</Text>
                       ) : null}
                     </View>
-                    <StatusBadge label="Open Enquiry" tone="warning" />
-                  </View>
-
-                  {enq.notes ? <Text style={styles.enquiryNotesText}>{enq.notes}</Text> : null}
-
-                  <View style={styles.enquiryMetaRow}>
-                    {enq.imei ? (
-                      <Text style={styles.enquiryMetaText}>IMEI: {formatIMEI(enq.imei)}</Text>
+                    {dev.created_at ? (
+                      <Text style={styles.purchaseDate}>{formatDateLabel(dev.created_at)}</Text>
                     ) : null}
-                    {Number(enq.estimated_cost) > 0 ? (
-                      <Text style={styles.enquiryQuoteText}>
-                        Quoted: {formatINR(enq.estimated_cost)}
+                  </View>
+                  {dev.imei ? (
+                    <View style={styles.imeiRow}>
+                      <Text style={styles.registeredDeviceMeta}>
+                        IMEI: {formatIMEI(dev.imei)}
                       </Text>
-                    ) : null}
-                  </View>
-
-                  <View style={styles.deviceCardActions}>
-                    <TouchableOpacity
-                      style={styles.convertInquiryBtn}
-                      onPress={() => openConvertEnquiryModal(enq, 'Repair')}
-                      activeOpacity={0.8}
-                    >
-                      <Feather
-                        name="tool"
-                        size={13}
-                        color={colors.textInverse}
-                        style={{ marginRight: 5 }}
-                      />
-                      <Text style={styles.convertInquiryBtnText}>Convert to Repair</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.convertSaleBtn}
-                      onPress={() => openConvertEnquiryModal(enq, 'Purchase')}
-                      activeOpacity={0.8}
-                    >
-                      <Feather
-                        name="shopping-bag"
-                        size={13}
-                        color={colors.textInverse}
-                        style={{ marginRight: 5 }}
-                      />
-                      <Text style={styles.convertInquiryBtnText}>Convert to Sale</Text>
-                    </TouchableOpacity>
-                  </View>
+                      <TouchableOpacity
+                        onPress={() => copyToClipboard(dev.imei, 'IMEI')}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        style={{ marginLeft: 6 }}
+                      >
+                        <Feather name="copy" size={11} color={colors.primary} />
+                      </TouchableOpacity>
+                    </View>
+                  ) : null}
+                  {dev.serial_number ? (
+                    <Text style={styles.registeredDeviceMeta}>S/N: {dev.serial_number}</Text>
+                  ) : null}
+                  {dev.notes ? (
+                    <Text style={styles.purchaseNotes} numberOfLines={2}>
+                      {dev.notes}
+                    </Text>
+                  ) : null}
                 </View>
+              ))
+            )}
+          </View>
+        )}
+
+        {/* All Enquiries Section (Open & Closed/Converted) */}
+        {!isJobDetail && !isEnquiryProfile && (
+          <View style={styles.sectionBlock}>
+            <View style={styles.sectionHeaderRow}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <View>
+                  <Text style={styles.sectionTitle}>Enquiries</Text>
+                  <Text style={styles.sectionSubtitle}>
+                    {enquiries.length} {enquiries.length === 1 ? 'enquiry' : 'enquiries'} recorded
+                  </Text>
+                </View>
+                {openEnquiries.length > 0 && (
+                  <View style={styles.openEnquiryCountPill}>
+                    <Text style={styles.openEnquiryCountText}>
+                      {openEnquiries.length} Action Needed
+                    </Text>
+                  </View>
+                )}
               </View>
-            ))}
+            </View>
+
+            {enquiries.length === 0 ? (
+              <View style={styles.emptyCardCompact}>
+                <Feather
+                  name="help-circle"
+                  size={16}
+                  color={colors.textMuted}
+                  style={{ marginRight: 8 }}
+                />
+                <Text style={styles.emptyCardSub}>No enquiries logged for this customer.</Text>
+              </View>
+            ) : (
+              enquiries.map((enq) => {
+                const lowerSt = String(enq.status || '').toLowerCase();
+                const isClosed =
+                  lowerSt === 'converted' || lowerSt === 'closed' || Boolean(enq.closed_at);
+                return (
+                  <View
+                    key={`cust-enq-${enq.id}`}
+                    style={isClosed ? styles.closedEnquiryCard : styles.highlightEnquiryCard}
+                  >
+                    <View
+                      style={[
+                        styles.accentStripe,
+                        { backgroundColor: isClosed ? colors.borderStrong : colors.lowStock },
+                      ]}
+                    />
+                    <View style={styles.cardBodyInner}>
+                      <View style={styles.deviceCardHeader}>
+                        <View style={{ flex: 1, marginRight: 8 }}>
+                          <Text style={styles.deviceModelText} numberOfLines={1}>
+                            {enq.device_model || 'General Enquiry'}
+                          </Text>
+                          {enq.created_at ? (
+                            <Text style={styles.devicePurposeText}>
+                              Logged {formatDateLabel(enq.created_at)}
+                            </Text>
+                          ) : null}
+                        </View>
+                        <StatusBadge
+                          label={isClosed ? enq.status || 'Closed' : 'Open Enquiry'}
+                          tone={isClosed ? 'neutral' : 'warning'}
+                        />
+                      </View>
+
+                      {enq.notes ? <Text style={styles.enquiryNotesText}>{enq.notes}</Text> : null}
+
+                      <View style={styles.enquiryMetaRow}>
+                        {enq.imei ? (
+                          <Text style={styles.enquiryMetaText}>IMEI: {formatIMEI(enq.imei)}</Text>
+                        ) : null}
+                        {Number(enq.estimated_cost) > 0 ? (
+                          <Text style={styles.enquiryQuoteText}>
+                            Quoted: {formatINR(enq.estimated_cost)}
+                          </Text>
+                        ) : null}
+                      </View>
+
+                      {!isClosed && (
+                        <View style={styles.deviceCardActions}>
+                          <TouchableOpacity
+                            style={styles.convertInquiryBtn}
+                            onPress={() => openConvertEnquiryModal(enq, 'Repair')}
+                            activeOpacity={0.8}
+                          >
+                            <Feather
+                              name="tool"
+                              size={13}
+                              color={colors.textInverse}
+                              style={{ marginRight: 5 }}
+                            />
+                            <Text style={styles.convertInquiryBtnText}>Convert to Repair</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            style={styles.convertSaleBtn}
+                            onPress={() => openConvertEnquiryModal(enq, 'Purchase')}
+                            activeOpacity={0.8}
+                          >
+                            <Feather
+                              name="shopping-bag"
+                              size={13}
+                              color={colors.textInverse}
+                              style={{ marginRight: 5 }}
+                            />
+                            <Text style={styles.convertInquiryBtnText}>Convert to Sale</Text>
+                          </TouchableOpacity>
+                        </View>
+                      )}
+                    </View>
+                  </View>
+                );
+              })
+            )}
           </View>
         )}
 
@@ -1198,6 +1347,76 @@ export default function CustomerDetailsScreen({ route }) {
                       {sale.notes}
                     </Text>
                   ) : null}
+                </View>
+              ))
+            )}
+          </View>
+        )}
+
+        {/* Payment History Section */}
+        {!isJobDetail && !isEnquiryProfile && (
+          <View style={styles.sectionBlock}>
+            <View style={styles.sectionHeaderRow}>
+              <View>
+                <Text style={styles.sectionTitle}>Payment History</Text>
+                <Text style={styles.sectionSubtitle}>
+                  {paymentSummary.entries.length}{' '}
+                  {paymentSummary.entries.length === 1 ? 'transaction' : 'transactions'}
+                </Text>
+              </View>
+              {paymentSummary.totalPaid > 0 && (
+                <View style={styles.spendPill}>
+                  <Text style={styles.spendPillText}>
+                    Paid {formatINR(paymentSummary.totalPaid)}
+                  </Text>
+                </View>
+              )}
+            </View>
+
+            {paymentSummary.entries.length === 0 ? (
+              <View style={styles.emptyCardCompact}>
+                <Feather
+                  name="credit-card"
+                  size={16}
+                  color={colors.textMuted}
+                  style={{ marginRight: 8 }}
+                />
+                <Text style={styles.emptyCardSub}>
+                  No payment history recorded for this customer.
+                </Text>
+              </View>
+            ) : (
+              paymentSummary.entries.map((entry) => (
+                <View key={entry.id} style={styles.purchaseCard}>
+                  <View style={styles.purchaseTopRow}>
+                    <View style={{ flex: 1, marginRight: 8 }}>
+                      <Text style={styles.purchaseName} numberOfLines={1}>
+                        {entry.title}
+                      </Text>
+                      <Text style={styles.purchaseMeta} numberOfLines={1}>
+                        {entry.subtitle}
+                      </Text>
+                    </View>
+                    <View style={{ alignItems: 'flex-end', gap: 3 }}>
+                      <Text
+                        style={[
+                          styles.purchasePrice,
+                          entry.tone === 'danger' && { color: colors.outOfStock },
+                          entry.tone === 'warning' && { color: colors.lowStock },
+                        ]}
+                      >
+                        {formatINR(entry.amount)}
+                      </Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <StatusBadge label={entry.status} tone={entry.tone} />
+                        {entry.date ? (
+                          <Text style={styles.purchaseDate}>
+                            {formatDateLabel(entry.date)}
+                          </Text>
+                        ) : null}
+                      </View>
+                    </View>
+                  </View>
                 </View>
               ))
             )}
@@ -1918,5 +2137,40 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 3,
     marginBottom: 8,
+  },
+  registeredDeviceCard: {
+    backgroundColor: colors.surface,
+    borderRadius: borderRadius.md,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    marginBottom: 8,
+    ...shadows.card,
+  },
+  registeredDeviceHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  registeredDeviceTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: colors.textPrimary,
+  },
+  registeredDeviceMeta: {
+    fontSize: 11,
+    color: colors.textSecondary,
+    marginTop: 2,
+  },
+  closedEnquiryCard: {
+    flexDirection: 'row',
+    backgroundColor: colors.surface,
+    borderRadius: borderRadius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    marginBottom: 10,
+    overflow: 'hidden',
+    ...shadows.card,
   },
 });

@@ -1,9 +1,11 @@
 // __tests__/customersUi.test.js
 import {
+  buildCustomerPaymentHistory,
   buildUnifiedCustomers,
   computeCustomerCounts,
   filterCustomers,
   formatINR,
+  matchCustomerAllEnquiries,
   matchCustomerOpenEnquiries,
 } from '../utils/customers';
 
@@ -164,5 +166,56 @@ describe('Customer UI Helpers', () => {
 
     const linkedEnquiryMatch = filterCustomers(unified, { search: 'Amit MacBook' });
     expect(linkedEnquiryMatch).toHaveLength(1);
+  });
+
+  it('matches all enquiries (including converted/closed) for a customer', () => {
+    const priyaAll = matchCustomerAllEnquiries(sampleOpenEnquiries, sampleCustomers[1]);
+    expect(priyaAll).toHaveLength(1);
+    expect(priyaAll[0].id).toBe(303);
+    expect(priyaAll[0].status).toBe('Converted');
+  });
+
+  it('builds chronological payment history across repairs and purchases', () => {
+    const repairs = [
+      {
+        id: 101,
+        device_model: 'iPhone 13',
+        status: 'Delivered',
+        estimated_cost: 5000,
+        advance_paid: 2000,
+        updated_at: '2026-12-03T10:00:00Z',
+      },
+      {
+        id: 102,
+        device_model: 'Samsung S23',
+        status: 'In Progress',
+        estimated_cost: 3000,
+        advance_paid: 1000,
+        created_at: '2026-12-02T10:00:00Z',
+      },
+    ];
+    const sales = [
+      {
+        id: 201,
+        item_name: 'Tempered Glass',
+        quantity: 1,
+        sold_price: 499,
+        payment_mode: 'UPI',
+        created_at: '2026-12-04T10:00:00Z',
+      },
+    ];
+
+    const summary = buildCustomerPaymentHistory(repairs, sales);
+    expect(summary.totalRepairBilled).toBe(8000);
+    expect(summary.totalRepairPaid).toBe(6000);
+    expect(summary.totalRepairDue).toBe(2000);
+    expect(summary.totalPurchasesSpend).toBe(499);
+    expect(summary.totalBilled).toBe(8499);
+    expect(summary.totalPaid).toBe(6499);
+    expect(summary.entries).toHaveLength(3);
+    expect(summary.entries[0].type).toBe('purchase');
+    expect(summary.entries[1].type).toBe('repair_settlement');
+    expect(summary.entries[2].type).toBe('repair_advance');
+    expect(summary.entries[2].status).toBe('Partial');
   });
 });

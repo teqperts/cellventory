@@ -307,4 +307,22 @@ describe('Customer Management Business Logic & Database', () => {
       expect(url).toBe('https://wa.me/9876543210');
     });
   });
+
+  describe('getEnquiriesByCustomerId & getSalesByCustomerId', () => {
+    it('queries all enquiries matching customer_id or phone/alt_phone', async () => {
+      await dbHelper.getEnquiriesByCustomerId(7, '+91 98765-43210', '9123456789');
+      expect(mockGetAllAsync).toHaveBeenCalledWith(
+        expect.stringContaining('FROM enquiries WHERE'),
+        expect.arrayContaining([7, '%9876543210', '%9123456789'])
+      );
+    });
+
+    it('queries sales by customer_id with phone fallback when phone is provided', async () => {
+      await dbHelper.getSalesByCustomerId(7, '+91 98765-43210');
+      expect(mockGetAllAsync).toHaveBeenCalledWith(
+        expect.stringContaining('WHERE customer_id = ?'),
+        [7, '%9876543210']
+      );
+    });
+  });
 });
