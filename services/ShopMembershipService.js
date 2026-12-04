@@ -1,13 +1,11 @@
 import {
   collection,
-  deleteDoc,
   doc,
   getDoc,
   getDocs,
   query,
   runTransaction,
   serverTimestamp,
-  setDoc,
   where,
 } from 'firebase/firestore';
 
@@ -15,8 +13,6 @@ import { firestore } from '../config/firebase';
 import { evaluateOfflineGrace, getVerifiedSessionRecord } from './AuthSessionService';
 import { getRegistrationRequestStatus, isGoogleAuthUser } from './RegistrationService';
 
-const USER_MEMBERSHIPS_COLLECTION = 'userMemberships';
-const SHOP_INVITES_COLLECTION = 'shopInvites';
 const SHOPS_COLLECTION = 'shops';
 
 const TRANSIENT_FIRESTORE_CODES = new Set([
@@ -37,11 +33,6 @@ function isTransientFirestoreError(error) {
   return TRANSIENT_FIRESTORE_CODES.has(code);
 }
 
-function isPermissionDeniedError(error) {
-  const code = String(error?.code || '').replace(/^firestore\//, '');
-  return code === 'permission-denied';
-}
-
 export function normalizeInviteEmail(email) {
   return typeof email === 'string' ? email.trim().toLowerCase() : '';
 }
@@ -50,48 +41,82 @@ function isValidEmail(email) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
+function addUnique(list, value) {
+  const arr = Array.isArray(list) ? list : [];
+  return arr.includes(value) ? arr : [...arr, value];
+}
+
+function removeValue(list, value) {
+  return Array.isArray(list) ? list.filter((item) => item !== value) : [];
+}
+
+async function findShopByMemberUid(uid) {
+  const q = query(
+    collection(firestore, SHOPS_COLLECTION),
+    where('memberUids', 'array-contains', uid)
+  );
+  const snapshot = await getDocs(q);
+  if (snapshot.empty) return null;
+
+  // Prefer an active approved shop if multiple ever exist
+  const docs = snapshot.docs.map((d) => ({ id: d.id, data: d.data() }));
+  const activeDoc = docs.find(
+    ({ data }) =>
+      data?.status === 'approved' && data?.users?.[uid]?.status === 'active'
+  );
+  return activeDoc || docs[0];
+}
+
+async function findPendingInviteShop(normalizedEmail, excludeShopId = null) {
+  const q = query(
+    collection(firestore, SHOPS_COLLECTION),
+    where('invitedEmails', 'array-contains', normalizedEmail)
+  );
+  const snapshot = await getDocs(q);
+  for (const d of snapshot.docs) {
+    if (excludeShopId && d.id === excludeShopId) continue;
+    const data = d.data();
+    const invite = data?.invites?.[normalizedEmail];
+    if (data?.status === 'approved' && invite?.status === 'pending') {
+      return { id: d.id, data, invite };
+    }
+  }
+  return null;
+}
+
 async function claimPendingEmailInvite(user, normalizedEmail) {
-  const inviteRef = doc(firestore, SHOP_INVITES_COLLECTION, normalizedEmail);
-  const membershipRef = doc(firestore, USER_MEMBERSHIPS_COLLECTION, user.uid);
+  const match = await findPendingInviteShop(normalizedEmail);
+  if (!match) return null;
+
+  const shopRef = doc(firestore, SHOPS_COLLECTION, match.id);
 
   return runTransaction(firestore, async (transaction) => {
-    const existingMembership = await transaction.get(membershipRef);
-    if (existingMembership.exists()) {
-      const data = existingMembership.data();
-      if (data?.status === 'revoked') {
-        return { status: 'revoked', membership: data };
-      }
-      if (data?.status === 'active') {
-        return {
-          status: 'approved',
-          shopId: data.shopId,
-          shopName: data.shopName,
-          role: data.role || 'staff',
-          membership: data,
-        };
-      }
-    }
-
-    const inviteSnap = await transaction.get(inviteRef);
-    if (!inviteSnap.exists()) {
+    const shopSnap = await transaction.get(shopRef);
+    if (!shopSnap.exists()) {
       return null;
     }
 
-    const invite = inviteSnap.data();
-    if (invite?.status !== 'pending' || !invite?.shopId) {
+    const shopData = shopSnap.data();
+    const existingMember = shopData?.users?.[user.uid];
+    if (existingMember?.status === 'revoked') {
+      return { status: 'revoked', membership: existingMember };
+    }
+    if (existingMember?.status === 'active' && (shopData?.memberUids || []).includes(user.uid)) {
+      return {
+        status: 'approved',
+        shopId: shopSnap.id,
+        shopName: shopData?.name || 'Cellventory Store',
+        role: existingMember.role === 'owner' ? 'owner' : 'staff',
+        membership: existingMember,
+      };
+    }
+
+    const invite = shopData?.invites?.[normalizedEmail];
+    if (shopData?.status !== 'approved' || invite?.status !== 'pending') {
       return null;
     }
 
-    const shopId = invite.shopId;
-    const shopName = invite.shopName || 'Cellventory Store';
-    const memberRef = doc(firestore, SHOPS_COLLECTION, shopId, 'members', user.uid);
-
-    transaction.update(inviteRef, {
-      status: 'accepted',
-      acceptedBy: user.uid,
-      acceptedAt: serverTimestamp(),
-    });
-
+    const shopName = shopData?.name || 'Cellventory Store';
     const memberPayload = {
       uid: user.uid,
       email: normalizedEmail,
@@ -101,66 +126,65 @@ async function claimPendingEmailInvite(user, normalizedEmail) {
       joinedAt: serverTimestamp(),
       addedBy: invite.addedBy || null,
     };
-    transaction.set(memberRef, memberPayload);
 
-    const membershipPayload = {
-      shopId,
-      shopName,
-      role: 'staff',
-      status: 'active',
-      email: normalizedEmail,
-      joinedAt: serverTimestamp(),
+    const nextUsers = {
+      ...(shopData?.users || {}),
+      [user.uid]: memberPayload,
     };
-    transaction.set(membershipRef, membershipPayload);
+    const nextInvites = {
+      ...(shopData?.invites || {}),
+      [normalizedEmail]: {
+        ...invite,
+        status: 'accepted',
+        acceptedBy: user.uid,
+        acceptedAt: serverTimestamp(),
+      },
+    };
+
+    transaction.update(shopRef, {
+      users: nextUsers,
+      invites: nextInvites,
+      memberUids: addUnique(shopData?.memberUids, user.uid),
+      invitedEmails: removeValue(shopData?.invitedEmails, normalizedEmail),
+      updatedAt: serverTimestamp(),
+    });
 
     return {
       status: 'approved',
-      shopId,
+      shopId: shopSnap.id,
       shopName,
       role: 'staff',
-      membership: membershipPayload,
+      membership: memberPayload,
     };
   });
 }
 
 async function bootstrapApprovedOwnerShop(user, request) {
   const shopId = user.uid;
-  const shopName = request?.shopName?.trim() || 'Cellventory Store';
-  const normalizedEmail = normalizeInviteEmail(user.email || request?.email || '');
-
+  const shopName = request?.name?.trim() || request?.shopName?.trim() || 'Cellventory Store';
+  const normalizedEmail = normalizeInviteEmail(user.email || request?.ownerEmail || '');
   const shopRef = doc(firestore, SHOPS_COLLECTION, shopId);
-  const memberRef = doc(firestore, SHOPS_COLLECTION, shopId, 'members', user.uid);
-  const membershipRef = doc(firestore, USER_MEMBERSHIPS_COLLECTION, user.uid);
 
   return runTransaction(firestore, async (transaction) => {
-    const existingMembership = await transaction.get(membershipRef);
-    if (existingMembership.exists()) {
-      const data = existingMembership.data();
-      if (data?.status === 'revoked') {
-        return { status: 'revoked', membership: data };
-      }
+    const shopSnap = await transaction.get(shopRef);
+    const shopData = shopSnap.exists() ? shopSnap.data() : {};
+    const existingMember = shopData?.users?.[user.uid];
+
+    if (existingMember?.status === 'revoked') {
+      return { status: 'revoked', membership: existingMember };
+    }
+    if (existingMember?.status === 'active' && (shopData?.memberUids || []).includes(user.uid)) {
       return {
         status: 'approved',
-        shopId: data.shopId,
-        shopName: data.shopName || shopName,
-        role: data.role || 'owner',
-        membership: data,
+        shopId,
+        shopName: shopData?.name || shopName,
+        role: existingMember.role || 'owner',
+        membership: existingMember,
         request,
       };
     }
 
-    const existingShop = await transaction.get(shopRef);
-    if (!existingShop.exists()) {
-      transaction.set(shopRef, {
-        name: shopName,
-        ownerUid: user.uid,
-        ownerEmail: normalizedEmail,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-
-    transaction.set(memberRef, {
+    const memberPayload = {
       uid: user.uid,
       email: normalizedEmail,
       displayName: request?.ownerName?.trim() || user.displayName?.trim() || normalizedEmail,
@@ -168,24 +192,25 @@ async function bootstrapApprovedOwnerShop(user, request) {
       status: 'active',
       joinedAt: serverTimestamp(),
       addedBy: user.uid,
-    });
-
-    const membershipPayload = {
-      shopId,
-      shopName,
-      role: 'owner',
-      status: 'active',
-      email: normalizedEmail,
-      joinedAt: serverTimestamp(),
     };
-    transaction.set(membershipRef, membershipPayload);
+
+    const nextUsers = {
+      ...(shopData?.users || {}),
+      [user.uid]: memberPayload,
+    };
+
+    transaction.update(shopRef, {
+      users: nextUsers,
+      memberUids: addUnique(shopData?.memberUids, user.uid),
+      updatedAt: serverTimestamp(),
+    });
 
     return {
       status: 'approved',
       shopId,
-      shopName,
+      shopName: shopData?.name || shopName,
       role: 'owner',
-      membership: membershipPayload,
+      membership: memberPayload,
       request,
     };
   });
@@ -193,9 +218,9 @@ async function bootstrapApprovedOwnerShop(user, request) {
 
 /**
  * Resolves the signed-in user's shop access:
- * 1. Active or revoked `userMemberships/{uid}`
- * 2. Pending email grant in `shopInvites/{normalizedEmail}` (auto-links as staff)
- * 3. Approved `registrationRequests/{uid}` (auto-bootstraps as owner)
+ * 1. Active or revoked membership in `shops` (`memberUids` array-contains `uid`)
+ * 2. Pending email invite in `shops` (`invitedEmails` array-contains `email`) — auto-links as staff without creating `shops/{uid}`
+ * 3. Approved `shops/{uid}` registration — auto-bootstraps owner inside `shops/{uid}`
  */
 export async function resolveUserShopAccess(user, nowMs = Date.now()) {
   if (!user?.uid || !isGoogleAuthUser(user)) {
@@ -203,21 +228,20 @@ export async function resolveUserShopAccess(user, nowMs = Date.now()) {
   }
 
   try {
-    const membershipRef = doc(firestore, USER_MEMBERSHIPS_COLLECTION, user.uid);
-    const membershipSnap = await getDoc(membershipRef);
-
-    if (membershipSnap.exists()) {
-      const data = membershipSnap.data();
-      if (data?.status === 'revoked') {
-        return { status: 'revoked', membership: data };
+    const memberShop = await findShopByMemberUid(user.uid);
+    if (memberShop) {
+      const { id: shopId, data } = memberShop;
+      const member = data?.users?.[user.uid];
+      if (member?.status === 'revoked') {
+        return { status: 'revoked', membership: member };
       }
-      if (data?.status === 'active' && data?.shopId) {
+      if (member?.status === 'active' && data?.status === 'approved') {
         return {
           status: 'approved',
-          shopId: data.shopId,
-          shopName: data.shopName || 'Cellventory Store',
-          role: data.role === 'owner' ? 'owner' : 'staff',
-          membership: data,
+          shopId,
+          shopName: data?.name || 'Cellventory Store',
+          role: member.role === 'owner' ? 'owner' : 'staff',
+          membership: member,
         };
       }
     }
@@ -285,10 +309,16 @@ export async function grantShopAccessByEmail({ shopId, shopName, email, ownerUid
     throw createMembershipError('membership/invalid-email', 'Enter a valid Google email address.');
   }
 
-  const inviteRef = doc(firestore, SHOP_INVITES_COLLECTION, normalizedEmail);
-  const payload = {
-    shopId,
-    shopName: shopName || 'Cellventory Store',
+  const existingOtherShop = await findPendingInviteShop(normalizedEmail, shopId);
+  if (existingOtherShop) {
+    throw createMembershipError(
+      'membership/invite-conflict',
+      'This email already has a pending access grant for another shop.'
+    );
+  }
+
+  const shopRef = doc(firestore, SHOPS_COLLECTION, shopId);
+  const invitePayload = {
     email: normalizedEmail,
     role: 'staff',
     status: 'pending',
@@ -296,34 +326,34 @@ export async function grantShopAccessByEmail({ shopId, shopName, email, ownerUid
     createdAt: serverTimestamp(),
   };
 
-  try {
-    await setDoc(inviteRef, payload);
-  } catch (error) {
-    if (!isPermissionDeniedError(error)) {
-      throw error;
+  await runTransaction(firestore, async (transaction) => {
+    const shopSnap = await transaction.get(shopRef);
+    if (!shopSnap.exists()) {
+      throw createMembershipError('membership/invalid-shop', 'Shop details are missing.');
     }
-
-    const membershipSnap = await getDoc(doc(firestore, USER_MEMBERSHIPS_COLLECTION, ownerUid));
-    const membership = membershipSnap.exists() ? membershipSnap.data() : null;
-    const isActiveOwner =
-      membership?.status === 'active' &&
-      membership?.role === 'owner' &&
-      membership?.shopId === shopId;
-
-    if (isActiveOwner) {
-      throw createMembershipError(
-        'membership/invite-conflict',
-        'This email already has a pending access grant for another shop.'
-      );
+    const shopData = shopSnap.data();
+    const caller = shopData?.users?.[ownerUid];
+    if (caller && (caller.role !== 'owner' || caller.status !== 'active')) {
+      throw createMembershipError('membership/owner-required', 'Only the shop owner can grant access.');
     }
+    const nextInvites = {
+      ...(shopData?.invites || {}),
+      [normalizedEmail]: invitePayload,
+    };
 
-    throw createMembershipError(
-      'membership/owner-required',
-      'Only the shop owner can grant access.'
-    );
-  }
+    transaction.update(shopRef, {
+      invites: nextInvites,
+      invitedEmails: addUnique(shopData?.invitedEmails, normalizedEmail),
+      updatedAt: serverTimestamp(),
+    });
+  });
 
-  return { ...payload, id: normalizedEmail };
+  return {
+    ...invitePayload,
+    id: normalizedEmail,
+    shopId,
+    shopName: shopName || 'Cellventory Store',
+  };
 }
 
 /**
@@ -331,9 +361,10 @@ export async function grantShopAccessByEmail({ shopId, shopName, email, ownerUid
  */
 export async function listShopMembers(shopId) {
   if (!shopId) return [];
-  const membersCol = collection(firestore, SHOPS_COLLECTION, shopId, 'members');
-  const snapshot = await getDocs(membersCol);
-  return snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const shopSnap = await getDoc(doc(firestore, SHOPS_COLLECTION, shopId));
+  if (!shopSnap.exists()) return [];
+  const users = shopSnap.data()?.users || {};
+  return Object.entries(users).map(([uid, member]) => ({ id: uid, ...member }));
 }
 
 /**
@@ -341,13 +372,11 @@ export async function listShopMembers(shopId) {
  */
 export async function listShopInvites(shopId) {
   if (!shopId) return [];
-  const q = query(
-    collection(firestore, SHOP_INVITES_COLLECTION),
-    where('shopId', '==', shopId)
-  );
-  const snapshot = await getDocs(q);
-  return snapshot.docs
-    .map((d) => ({ id: d.id, ...d.data() }))
+  const shopSnap = await getDoc(doc(firestore, SHOPS_COLLECTION, shopId));
+  if (!shopSnap.exists()) return [];
+  const invites = shopSnap.data()?.invites || {};
+  return Object.entries(invites)
+    .map(([email, invite]) => ({ id: email, ...invite }))
     .filter((inv) => inv.status === 'pending');
 }
 
@@ -362,18 +391,28 @@ export async function revokeShopMember({ shopId, targetUid, ownerUid }) {
     throw createMembershipError('membership/cannot-revoke-owner', 'The shop owner cannot be removed.');
   }
 
-  const memberRef = doc(firestore, SHOPS_COLLECTION, shopId, 'members', targetUid);
-  const membershipRef = doc(firestore, USER_MEMBERSHIPS_COLLECTION, targetUid);
+  const shopRef = doc(firestore, SHOPS_COLLECTION, shopId);
 
   await runTransaction(firestore, async (transaction) => {
-    transaction.update(memberRef, {
-      status: 'revoked',
-      revokedAt: serverTimestamp(),
-      revokedBy: ownerUid,
-    });
-    transaction.update(membershipRef, {
-      status: 'revoked',
-      revokedAt: serverTimestamp(),
+    const shopSnap = await transaction.get(shopRef);
+    if (!shopSnap.exists()) return;
+    const shopData = shopSnap.data();
+    const existingMember = shopData?.users?.[targetUid];
+    if (!existingMember) return;
+
+    const nextUsers = {
+      ...(shopData?.users || {}),
+      [targetUid]: {
+        ...existingMember,
+        status: 'revoked',
+        revokedAt: serverTimestamp(),
+        revokedBy: ownerUid,
+      },
+    };
+
+    transaction.update(shopRef, {
+      users: nextUsers,
+      updatedAt: serverTimestamp(),
     });
   });
 }
@@ -384,8 +423,22 @@ export async function revokeShopMember({ shopId, targetUid, ownerUid }) {
 export async function revokeShopInvite({ shopId, email }) {
   const normalizedEmail = normalizeInviteEmail(email);
   if (!shopId || !normalizedEmail) return;
-  const inviteRef = doc(firestore, SHOP_INVITES_COLLECTION, normalizedEmail);
-  await deleteDoc(inviteRef);
+
+  const shopRef = doc(firestore, SHOPS_COLLECTION, shopId);
+
+  await runTransaction(firestore, async (transaction) => {
+    const shopSnap = await transaction.get(shopRef);
+    if (!shopSnap.exists()) return;
+    const shopData = shopSnap.data();
+    const nextInvites = { ...(shopData?.invites || {}) };
+    delete nextInvites[normalizedEmail];
+
+    transaction.update(shopRef, {
+      invites: nextInvites,
+      invitedEmails: removeValue(shopData?.invitedEmails, normalizedEmail),
+      updatedAt: serverTimestamp(),
+    });
+  });
 }
 
 /**
@@ -402,26 +455,15 @@ export async function checkPendingShopInvite(user, currentShopId = null) {
   }
 
   try {
-    const inviteRef = doc(firestore, SHOP_INVITES_COLLECTION, normalizedEmail);
-    const inviteSnap = await getDoc(inviteRef);
-    if (!inviteSnap.exists()) {
-      return null;
-    }
-
-    const invite = inviteSnap.data();
-    if (invite?.status !== 'pending' || !invite?.shopId) {
-      return null;
-    }
-    if (currentShopId && invite.shopId === currentShopId) {
-      return null;
-    }
+    const match = await findPendingInviteShop(normalizedEmail, currentShopId);
+    if (!match) return null;
 
     return {
       id: normalizedEmail,
-      shopId: invite.shopId,
-      shopName: invite.shopName || 'Cellventory Store',
+      shopId: match.id,
+      shopName: match.data?.name || 'Cellventory Store',
       email: normalizedEmail,
-      addedBy: invite.addedBy || null,
+      addedBy: match.invite?.addedBy || null,
     };
   } catch (error) {
     if (isTransientFirestoreError(error)) {
@@ -444,20 +486,31 @@ export async function declineShopInvite(user) {
     return;
   }
 
-  const inviteRef = doc(firestore, SHOP_INVITES_COLLECTION, normalizedEmail);
+  const match = await findPendingInviteShop(normalizedEmail);
+  if (!match) return;
+
+  const shopRef = doc(firestore, SHOPS_COLLECTION, match.id);
   await runTransaction(firestore, async (transaction) => {
-    const inviteSnap = await transaction.get(inviteRef);
-    if (!inviteSnap.exists()) {
-      return;
-    }
-    const invite = inviteSnap.data();
-    if (invite?.status !== 'pending') {
-      return;
-    }
-    transaction.update(inviteRef, {
-      status: 'declined',
-      declinedBy: user.uid,
-      declinedAt: serverTimestamp(),
+    const shopSnap = await transaction.get(shopRef);
+    if (!shopSnap.exists()) return;
+    const shopData = shopSnap.data();
+    const invite = shopData?.invites?.[normalizedEmail];
+    if (invite?.status !== 'pending') return;
+
+    const nextInvites = {
+      ...(shopData?.invites || {}),
+      [normalizedEmail]: {
+        ...invite,
+        status: 'declined',
+        declinedBy: user.uid,
+        declinedAt: serverTimestamp(),
+      },
+    };
+
+    transaction.update(shopRef, {
+      invites: nextInvites,
+      invitedEmails: removeValue(shopData?.invitedEmails, normalizedEmail),
+      updatedAt: serverTimestamp(),
     });
   });
 }
@@ -479,73 +532,90 @@ export async function switchShopViaInvite(user, targetShopId = null) {
     throw createMembershipError('membership/invalid-email', 'A verified email is required.');
   }
 
-  const inviteRef = doc(firestore, SHOP_INVITES_COLLECTION, normalizedEmail);
-  const membershipRef = doc(firestore, USER_MEMBERSHIPS_COLLECTION, user.uid);
+  let resolvedTargetShopId = targetShopId;
+  if (!resolvedTargetShopId) {
+    const match = await findPendingInviteShop(normalizedEmail);
+    if (!match) {
+      throw createMembershipError(
+        'membership/invite-not-found',
+        'This shop invitation is no longer available.'
+      );
+    }
+    resolvedTargetShopId = match.id;
+  }
+
+  const previousShop = await findShopByMemberUid(user.uid);
+  const targetShopRef = doc(firestore, SHOPS_COLLECTION, resolvedTargetShopId);
 
   return runTransaction(firestore, async (transaction) => {
-    const inviteSnap = await transaction.get(inviteRef);
-    if (!inviteSnap.exists()) {
+    const targetSnap = await transaction.get(targetShopRef);
+    if (!targetSnap.exists()) {
       throw createMembershipError(
         'membership/invite-not-found',
         'This shop invitation is no longer available.'
       );
     }
 
-    const invite = inviteSnap.data();
-    if (invite?.status !== 'pending' || !invite?.shopId) {
+    const targetData = targetSnap.data();
+    const invite = targetData?.invites?.[normalizedEmail];
+    if (invite?.status !== 'pending' || targetData?.status !== 'approved') {
       throw createMembershipError(
         'membership/invite-not-pending',
         'This shop invitation has already been used or cancelled.'
       );
     }
 
-    if (targetShopId && invite.shopId !== targetShopId) {
-      throw createMembershipError(
-        'membership/invite-mismatch',
-        'This invitation has changed. Please refresh and try again.'
-      );
+    if (previousShop && previousShop.id !== resolvedTargetShopId) {
+      const prevShopRef = doc(firestore, SHOPS_COLLECTION, previousShop.id);
+      const prevSnap = await transaction.get(prevShopRef);
+      if (prevSnap.exists()) {
+        const prevData = prevSnap.data();
+        transaction.update(prevShopRef, {
+          memberUids: removeValue(prevData?.memberUids, user.uid),
+          updatedAt: serverTimestamp(),
+        });
+      }
     }
 
-    const shopId = invite.shopId;
-    const shopName = invite.shopName || 'Cellventory Store';
-    const memberRef = doc(firestore, SHOPS_COLLECTION, shopId, 'members', user.uid);
-
-    transaction.update(inviteRef, {
-      status: 'accepted',
-      acceptedBy: user.uid,
-      acceptedAt: serverTimestamp(),
-    });
-
-    transaction.set(
-      memberRef,
-      {
-        uid: user.uid,
-        email: normalizedEmail,
-        displayName: user.displayName?.trim() || normalizedEmail,
-        role: 'staff',
-        status: 'active',
-        joinedAt: serverTimestamp(),
-        addedBy: invite.addedBy || null,
-      },
-      { merge: true }
-    );
-
-    const membershipPayload = {
-      shopId,
-      shopName,
+    const shopName = targetData?.name || 'Cellventory Store';
+    const memberPayload = {
+      uid: user.uid,
+      email: normalizedEmail,
+      displayName: user.displayName?.trim() || normalizedEmail,
       role: 'staff',
       status: 'active',
-      email: normalizedEmail,
       joinedAt: serverTimestamp(),
+      addedBy: invite.addedBy || null,
     };
-    transaction.set(membershipRef, membershipPayload);
+
+    const nextUsers = {
+      ...(targetData?.users || {}),
+      [user.uid]: memberPayload,
+    };
+    const nextInvites = {
+      ...(targetData?.invites || {}),
+      [normalizedEmail]: {
+        ...invite,
+        status: 'accepted',
+        acceptedBy: user.uid,
+        acceptedAt: serverTimestamp(),
+      },
+    };
+
+    transaction.update(targetShopRef, {
+      users: nextUsers,
+      invites: nextInvites,
+      memberUids: addUnique(targetData?.memberUids, user.uid),
+      invitedEmails: removeValue(targetData?.invitedEmails, normalizedEmail),
+      updatedAt: serverTimestamp(),
+    });
 
     return {
       status: 'approved',
-      shopId,
+      shopId: resolvedTargetShopId,
       shopName,
       role: 'staff',
-      membership: membershipPayload,
+      membership: memberPayload,
     };
   });
 }

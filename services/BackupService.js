@@ -157,6 +157,25 @@ export async function uploadBackupToCloud(snapshot, shopId = null) {
         await batch.commit();
       }
     }
+
+    const shopRef = doc(firestore, 'shops', targetId);
+    await setDoc(
+      shopRef,
+      {
+        backup: {
+          path: `shops/${targetId}/backups/latest`,
+          version: manifest.version,
+          timestamp: manifest.timestamp,
+          sizeBytes: manifest.sizeBytes,
+          chunkCount: manifest.chunkCount,
+          stats: manifest.stats,
+          updatedAt: manifest.updatedAt,
+          updatedBy: manifest.updatedBy,
+        },
+        updatedAt: manifest.updatedAt,
+      },
+      { merge: true }
+    );
   } catch (err) {
     throw mapCloudBackupError(err);
   }

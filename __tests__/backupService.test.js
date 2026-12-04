@@ -156,7 +156,6 @@ describe('BackupService', () => {
 
       await uploadBackupToCloud(largeSnapshot, 'shop_abc');
 
-      expect(mockSetDoc).not.toHaveBeenCalled();
       expect(mockWriteBatch).toHaveBeenCalledTimes(1);
       expect(mockBatchSet).toHaveBeenCalledWith(
         { path: 'shops/shop_abc/backups/latest/chunks/0' },
@@ -171,6 +170,16 @@ describe('BackupService', () => {
         expect.objectContaining({ chunkCount: 2, payload: null })
       );
       expect(mockBatchCommit).toHaveBeenCalledTimes(1);
+      expect(mockSetDoc).toHaveBeenCalledWith(
+        { path: 'shops/shop_abc' },
+        expect.objectContaining({
+          backup: expect.objectContaining({
+            path: 'shops/shop_abc/backups/latest',
+            chunkCount: 2,
+          }),
+        }),
+        { merge: true }
+      );
     });
   });
 
@@ -285,7 +294,7 @@ describe('BackupService', () => {
 
       expect(firstAttempt.status).toBe('error');
       expect(retry.status).toBe('uploaded');
-      expect(mockSetDoc).toHaveBeenCalledTimes(2);
+      expect(mockSetDoc).toHaveBeenCalledTimes(3);
     });
   });
 

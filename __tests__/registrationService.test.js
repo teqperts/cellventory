@@ -100,12 +100,18 @@ describe('RegistrationService', () => {
 
     expect(result).toEqual({ status: 'pending', existing: false });
     expect(mockTransactionSet).toHaveBeenCalledWith('registration-request-ref', {
-      shopName: 'Repair Shop',
+      name: 'Repair Shop',
+      ownerUid: 'google-uid',
       ownerName: 'Shop Owner',
-      email: 'owner@example.com',
+      ownerEmail: 'owner@example.com',
       phone: '+1 555 0100',
       status: 'pending',
+      memberUids: [],
+      invitedEmails: [],
+      users: {},
+      invites: {},
       createdAt: 'server-timestamp',
+      updatedAt: 'server-timestamp',
     });
   });
 

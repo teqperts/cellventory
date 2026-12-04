@@ -13,53 +13,37 @@ service cloud.firestore {
         && request.auth.token.email is string;
     }
 
+    function getShopData(shopId) {
+      return get(/databases/$(database)/documents/shops/$(shopId)).data;
+    }
+
     function hasActiveMembership(shopId) {
-      return exists(/databases/$(database)/documents/userMemberships/$(request.auth.uid))
-        && get(/databases/$(database)/documents/userMemberships/$(request.auth.uid)).data.shopId == shopId
-        && get(/databases/$(database)/documents/userMemberships/$(request.auth.uid)).data.status == 'active';
+      return exists(/databases/$(database)/documents/shops/$(shopId))
+        && getShopData(shopId).status == 'approved'
+        && getShopData(shopId).memberUids is list
+        && request.auth.uid in getShopData(shopId).memberUids
+        && getShopData(shopId).users is map
+        && request.auth.uid in getShopData(shopId).users
+        && getShopData(shopId).users[request.auth.uid].status == 'active';
     }
 
-    function isShopOwner(shopId) {
-      return hasActiveMembership(shopId)
-        && get(/databases/$(database)/documents/userMemberships/$(request.auth.uid)).data.role == 'owner';
+    function isShopOwnerData(data) {
+      return data.status == 'approved'
+        && data.memberUids is list
+        && request.auth.uid in data.memberUids
+        && data.users is map
+        && request.auth.uid in data.users
+        && data.users[request.auth.uid].status == 'active'
+        && data.users[request.auth.uid].role == 'owner';
     }
 
-    match /registrationRequests/{uid} {
-      allow read: if isGoogleUser() && request.auth.uid == uid;
-      allow create: if isVerifiedGoogleUser()
-        && request.auth.uid == uid
-        && request.resource.data.keys().hasAll([
-          'shopName',
-          'ownerName',
-          'email',
-          'status',
-          'createdAt'
-        ])
-        && request.resource.data.keys().hasOnly([
-          'shopName',
-          'ownerName',
-          'email',
-          'phone',
-          'status',
-          'createdAt'
-        ])
-        && request.resource.data.shopName is string
-        && request.resource.data.shopName.size() >= 2
-        && request.resource.data.shopName.size() <= 120
-        && request.resource.data.ownerName is string
-        && request.resource.data.ownerName.size() >= 2
-        && request.resource.data.ownerName.size() <= 120
-        && request.resource.data.email == request.auth.token.email
-        && request.resource.data.status == 'pending'
-        && request.resource.data.createdAt == request.time
-        && (
-          !('phone' in request.resource.data)
-          || (
-            request.resource.data.phone is string
-            && request.resource.data.phone.size() <= 32
-          )
-        );
-      allow update, delete: if false;
+    function isActiveMemberData(data) {
+      return data.status == 'approved'
+        && data.memberUids is list
+        && request.auth.uid in data.memberUids
+        && data.users is map
+        && request.auth.uid in data.users
+        && data.users[request.auth.uid].status == 'active';
     }
 
     match /deviceBindings/{uid} {
@@ -74,134 +58,118 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    match /userMemberships/{uid} {
-      allow read: if isGoogleUser()
-        && (
-          request.auth.uid == uid
-          || (resource != null && isShopOwner(resource.data.shopId))
-        );
-      allow create: if isVerifiedGoogleUser()
-        && request.auth.uid == uid
-        && request.resource.data.keys().hasAll([
-          'shopId',
-          'shopName',
-          'role',
-          'status',
-          'email',
-          'joinedAt'
-        ])
-        && (
-          (
-            request.resource.data.role == 'owner'
-            && request.resource.data.status == 'active'
-            && request.resource.data.shopId == uid
-            && exists(/databases/$(database)/documents/registrationRequests/$(uid))
-            && get(/databases/$(database)/documents/registrationRequests/$(uid)).data.status == 'approved'
-          )
-          || (
-            request.resource.data.role == 'staff'
-            && request.resource.data.status == 'active'
-            && exists(/databases/$(database)/documents/shopInvites/$(request.auth.token.email.lower()))
-            && get(/databases/$(database)/documents/shopInvites/$(request.auth.token.email.lower())).data.status == 'pending'
-            && get(/databases/$(database)/documents/shopInvites/$(request.auth.token.email.lower())).data.shopId == request.resource.data.shopId
-          )
-        );
-      allow update: if (
-          isGoogleUser()
-          && resource != null
-          && isShopOwner(resource.data.shopId)
-          && request.resource.data.shopId == resource.data.shopId
-        ) || (
-          isVerifiedGoogleUser()
-          && request.auth.uid == uid
-          && request.resource.data.keys().hasAll([
-            'shopId',
-            'shopName',
-            'role',
-            'status',
-            'email',
-            'joinedAt'
-          ])
-          && request.resource.data.role == 'staff'
-          && request.resource.data.status == 'active'
-          && exists(/databases/$(database)/documents/shopInvites/$(request.auth.token.email.lower()))
-          && get(/databases/$(database)/documents/shopInvites/$(request.auth.token.email.lower())).data.status == 'pending'
-          && get(/databases/$(database)/documents/shopInvites/$(request.auth.token.email.lower())).data.shopId == request.resource.data.shopId
-        );
-      allow delete: if false;
-    }
-
-    match /shopInvites/{email} {
-      allow read: if isVerifiedGoogleUser()
-        && (
-          request.auth.token.email.lower() == email
-          || (resource != null && isShopOwner(resource.data.shopId))
-        );
-      allow create: if isVerifiedGoogleUser()
-        && request.resource.data.shopId is string
-        && isShopOwner(request.resource.data.shopId)
-        && request.resource.data.email == email
-        && request.resource.data.role == 'staff'
-        && request.resource.data.status == 'pending';
-      allow update: if isVerifiedGoogleUser()
-        && resource != null
-        && (
-          (
-            isShopOwner(resource.data.shopId)
-            && request.resource.data.shopId == resource.data.shopId
-          )
-          || (
-            request.auth.token.email.lower() == email
-            && resource.data.status == 'pending'
-            && request.resource.data.status in ['accepted', 'declined']
-            && request.resource.data.shopId == resource.data.shopId
-          )
-        );
-      allow delete: if isVerifiedGoogleUser()
-        && resource != null
-        && isShopOwner(resource.data.shopId);
-    }
-
     match /shops/{shopId} {
       allow read: if isGoogleUser()
-        && (request.auth.uid == shopId || hasActiveMembership(shopId));
-      allow create: if isVerifiedGoogleUser()
-        && request.auth.uid == shopId
-        && exists(/databases/$(database)/documents/registrationRequests/$(shopId))
-        && get(/databases/$(database)/documents/registrationRequests/$(shopId)).data.status == 'approved';
-      allow update: if isGoogleUser() && isShopOwner(shopId);
-      allow delete: if false;
-
-      match /members/{memberUid} {
-        allow read: if isGoogleUser() && hasActiveMembership(shopId);
-        allow create: if isVerifiedGoogleUser()
-          && (
-            (
-              request.auth.uid == shopId
-              && memberUid == shopId
-              && request.resource.data.role == 'owner'
-              && exists(/databases/$(database)/documents/registrationRequests/$(shopId))
-              && get(/databases/$(database)/documents/registrationRequests/$(shopId)).data.status == 'approved'
-            )
-            || (
-              request.auth.uid == memberUid
-              && request.resource.data.role == 'staff'
-              && exists(/databases/$(database)/documents/shopInvites/$(request.auth.token.email.lower()))
-              && get(/databases/$(database)/documents/shopInvites/$(request.auth.token.email.lower())).data.status == 'pending'
-              && get(/databases/$(database)/documents/shopInvites/$(request.auth.token.email.lower())).data.shopId == shopId
-            )
-          );
-        allow update: if (isGoogleUser() && isShopOwner(shopId))
+        && (
+          request.auth.uid == shopId
+          || (
+            resource != null
+            && resource.data.memberUids is list
+            && request.auth.uid in resource.data.memberUids
+          )
           || (
             isVerifiedGoogleUser()
-            && request.auth.uid == memberUid
-            && request.resource.data.role == 'staff'
-            && exists(/databases/$(database)/documents/shopInvites/$(request.auth.token.email.lower()))
-            && get(/databases/$(database)/documents/shopInvites/$(request.auth.token.email.lower())).data.status == 'pending'
-            && get(/databases/$(database)/documents/shopInvites/$(request.auth.token.email.lower())).data.shopId == shopId
-          );
-        allow delete: if false;
-      }
+            && resource != null
+            && resource.data.invitedEmails is list
+            && request.auth.token.email.lower() in resource.data.invitedEmails
+          )
+        );
+
+      allow create: if isVerifiedGoogleUser()
+        && request.auth.uid == shopId
+        && request.resource.data.keys().hasAll([
+          'name',
+          'ownerUid',
+          'ownerName',
+          'ownerEmail',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'name',
+          'ownerUid',
+          'ownerName',
+          'ownerEmail',
+          'phone',
+          'status',
+          'createdAt',
+          'updatedAt',
+          'memberUids',
+          'invitedEmails',
+          'users',
+          'invites'
+        ])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 2
+        && request.resource.data.name.size() <= 120
+        && request.resource.data.ownerName is string
+        && request.resource.data.ownerName.size() >= 2
+        && request.resource.data.ownerName.size() <= 120
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerEmail == request.auth.token.email.lower()
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time
+        && (
+          !('phone' in request.resource.data)
+          || (
+            request.resource.data.phone is string
+            && request.resource.data.phone.size() <= 32
+          )
+        );
+
+      allow update: if isGoogleUser()
+        && resource != null
+        && (
+          // Approved owner bootstrapping their initial users/memberUids or managing shop
+          (
+            resource.data.status == 'approved'
+            && request.resource.data.status == 'approved'
+            && request.resource.data.ownerUid == resource.data.ownerUid
+            && (
+              request.auth.uid == shopId
+              || isShopOwnerData(resource.data)
+            )
+          )
+          // Active staff or owner updating backup reference
+          || (
+            isActiveMemberData(resource.data)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['backup', 'updatedAt'])
+          )
+          // Invited verified Google user accepting or declining a pending invite
+          || (
+            isVerifiedGoogleUser()
+            && resource.data.status == 'approved'
+            && resource.data.invitedEmails is list
+            && request.auth.token.email.lower() in resource.data.invitedEmails
+            && resource.data.invites is map
+            && request.auth.token.email.lower() in resource.data.invites
+            && resource.data.invites[request.auth.token.email.lower()].status == 'pending'
+            && request.resource.data.status == resource.data.status
+            && request.resource.data.ownerUid == resource.data.ownerUid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'users',
+              'invites',
+              'memberUids',
+              'invitedEmails',
+              'updatedAt'
+            ])
+          )
+          // Staff member removing themselves from memberUids when switching shops
+          || (
+            isVerifiedGoogleUser()
+            && isActiveMemberData(resource.data)
+            && resource.data.users[request.auth.uid].role != 'owner'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'users',
+              'memberUids',
+              'updatedAt'
+            ])
+            && !(request.auth.uid in request.resource.data.memberUids)
+          )
+        );
+
+      allow delete: if false;
 
       match /backups/{backupId} {
         allow read, write: if isGoogleUser() && hasActiveMembership(shopId);

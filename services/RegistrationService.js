@@ -3,7 +3,7 @@ import { doc, getDoc, runTransaction, serverTimestamp } from 'firebase/firestore
 import { firestore } from '../config/firebase';
 import { evaluateOfflineGrace, getVerifiedSessionRecord } from './AuthSessionService';
 
-const REGISTRATION_REQUESTS_COLLECTION = 'registrationRequests';
+const SHOPS_COLLECTION = 'shops';
 const GOOGLE_PROVIDER_ID = 'google.com';
 const VALID_REQUEST_STATUSES = new Set(['pending', 'approved', 'rejected']);
 const TRANSIENT_FIRESTORE_CODES = new Set([
@@ -24,8 +24,8 @@ function isTransientFirestoreError(error) {
   return TRANSIENT_FIRESTORE_CODES.has(code);
 }
 
-function getRegistrationRequestRef(uid) {
-  return doc(firestore, REGISTRATION_REQUESTS_COLLECTION, uid);
+function getShopRef(uid) {
+  return doc(firestore, SHOPS_COLLECTION, uid);
 }
 
 export function isGoogleAuthUser(user) {
@@ -40,7 +40,7 @@ export async function getRegistrationRequestStatus(user, nowMs = Date.now()) {
   }
 
   try {
-    const snapshot = await getDoc(getRegistrationRequestRef(user.uid));
+    const snapshot = await getDoc(getShopRef(user.uid));
     if (!snapshot.exists()) {
       return { status: 'not-requested' };
     }
@@ -108,12 +108,12 @@ export async function createRegistrationRequest(user, { shopName, ownerName, pho
     );
   }
 
-  const requestRef = getRegistrationRequestRef(user.uid);
+  const shopRef = getShopRef(user.uid);
 
   return runTransaction(firestore, async (transaction) => {
-    const existingRequest = await transaction.get(requestRef);
-    if (existingRequest.exists()) {
-      const existingStatus = existingRequest.data()?.status;
+    const existingShop = await transaction.get(shopRef);
+    if (existingShop.exists()) {
+      const existingStatus = existingShop.data()?.status;
       if (!VALID_REQUEST_STATUSES.has(existingStatus)) {
         throw createRegistrationError(
           'registration/invalid-status',
@@ -123,19 +123,25 @@ export async function createRegistrationRequest(user, { shopName, ownerName, pho
       return { status: existingStatus, existing: true };
     }
 
-    const request = {
-      shopName: normalizedShopName,
+    const shopDoc = {
+      name: normalizedShopName,
+      ownerUid: user.uid,
       ownerName: normalizedOwnerName,
-      email: user.email.trim(),
+      ownerEmail: user.email.trim().toLowerCase(),
       status: 'pending',
+      memberUids: [],
+      invitedEmails: [],
+      users: {},
+      invites: {},
       createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
     };
 
     if (normalizedPhone) {
-      request.phone = normalizedPhone;
+      shopDoc.phone = normalizedPhone;
     }
 
-    transaction.set(requestRef, request);
+    transaction.set(shopRef, shopDoc);
     return { status: 'pending', existing: false };
   });
 }

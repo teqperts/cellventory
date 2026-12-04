@@ -1,7 +1,6 @@
 import {
-  getDoc,
+  getDocs,
   runTransaction,
-  setDoc,
 } from 'firebase/firestore';
 
 import {
@@ -25,8 +24,8 @@ jest.mock('firebase/firestore', () => ({
   doc: jest.fn((...parts) => ({ path: parts.slice(1).join('/') })),
   getDoc: jest.fn(),
   getDocs: jest.fn(),
-  query: jest.fn(),
-  where: jest.fn(),
+  query: jest.fn((...args) => ({ args })),
+  where: jest.fn((...args) => ({ args })),
   setDoc: jest.fn().mockResolvedValue(undefined),
   deleteDoc: jest.fn().mockResolvedValue(undefined),
   runTransaction: jest.fn(),
@@ -42,6 +41,16 @@ jest.mock('../services/AuthSessionService', () => ({
   evaluateOfflineGrace: jest.fn(),
   getVerifiedSessionRecord: jest.fn(),
 }));
+
+function makeQuerySnap(docs = []) {
+  return {
+    empty: docs.length === 0,
+    docs: docs.map((d) => ({
+      id: d.id,
+      data: () => d.data,
+    })),
+  };
+}
 
 describe('ShopMembershipService', () => {
   const staffUser = {
@@ -60,16 +69,22 @@ describe('ShopMembershipService', () => {
     expect(normalizeInviteEmail('  Staff.User@Gmail.COM  ')).toBe('staff.user@gmail.com');
   });
 
-  it('returns active membership when userMemberships/{uid} is active', async () => {
-    getDoc.mockResolvedValueOnce({
-      exists: () => true,
-      data: () => ({
-        shopId: 'shop-123',
-        shopName: 'Teqperts Mobile',
-        role: 'staff',
-        status: 'active',
-      }),
-    });
+  it('returns active membership when shops/{shopId}.users[uid] is active', async () => {
+    getDocs.mockResolvedValueOnce(
+      makeQuerySnap([
+        {
+          id: 'shop-123',
+          data: {
+            name: 'Teqperts Mobile',
+            status: 'approved',
+            memberUids: ['staff-uid'],
+            users: {
+              'staff-uid': { role: 'staff', status: 'active' },
+            },
+          },
+        },
+      ])
+    );
 
     const result = await resolveUserShopAccess(staffUser);
     expect(result).toMatchObject({
@@ -80,37 +95,71 @@ describe('ShopMembershipService', () => {
     });
   });
 
-  it('returns revoked when userMemberships/{uid} has status revoked', async () => {
-    getDoc.mockResolvedValueOnce({
-      exists: () => true,
-      data: () => ({
-        shopId: 'shop-123',
-        status: 'revoked',
-      }),
-    });
+  it('returns revoked when shops/{shopId}.users[uid] has status revoked', async () => {
+    getDocs.mockResolvedValueOnce(
+      makeQuerySnap([
+        {
+          id: 'shop-123',
+          data: {
+            name: 'Teqperts Mobile',
+            status: 'approved',
+            memberUids: ['staff-uid'],
+            users: {
+              'staff-uid': { role: 'staff', status: 'revoked' },
+            },
+          },
+        },
+      ])
+    );
 
     const result = await resolveUserShopAccess(staffUser);
     expect(result.status).toBe('revoked');
   });
 
-  it('automatically claims a pending email grant on Google sign-in as staff', async () => {
-    getDoc.mockResolvedValueOnce({ exists: () => false });
+  it('automatically claims a pending email grant on Google sign-in as staff without creating shops/{uid}', async () => {
+    getDocs
+      .mockResolvedValueOnce(makeQuerySnap([])) // memberUids query
+      .mockResolvedValueOnce(
+        makeQuerySnap([
+          {
+            id: 'owner-uid',
+            data: {
+              name: 'Teqperts Mobile',
+              status: 'approved',
+              memberUids: ['owner-uid'],
+              invitedEmails: ['staff.user@gmail.com'],
+              users: {},
+              invites: {
+                'staff.user@gmail.com': {
+                  email: 'staff.user@gmail.com',
+                  status: 'pending',
+                  addedBy: 'owner-uid',
+                },
+              },
+            },
+          },
+        ])
+      );
 
     const mockTx = {
-      get: jest
-        .fn()
-        .mockResolvedValueOnce({ exists: () => false }) // userMemberships/{uid}
-        .mockResolvedValueOnce({
-          exists: () => true,
-          data: () => ({
-            shopId: 'owner-uid',
-            shopName: 'Teqperts Mobile',
-            email: 'staff.user@gmail.com',
-            status: 'pending',
-            addedBy: 'owner-uid',
-          }),
+      get: jest.fn().mockResolvedValueOnce({
+        exists: () => true,
+        id: 'owner-uid',
+        data: () => ({
+          name: 'Teqperts Mobile',
+          status: 'approved',
+          memberUids: ['owner-uid'],
+          invitedEmails: ['staff.user@gmail.com'],
+          users: {},
+          invites: {
+            'staff.user@gmail.com': {
+              email: 'staff.user@gmail.com',
+              status: 'pending',
+              addedBy: 'owner-uid',
+            },
+          },
         }),
-      set: jest.fn(),
+      }),
       update: jest.fn(),
     };
     runTransaction.mockImplementationOnce(async (_db, fn) => fn(mockTx));
@@ -122,36 +171,39 @@ describe('ShopMembershipService', () => {
       shopName: 'Teqperts Mobile',
       role: 'staff',
     });
-    expect(mockTx.update).toHaveBeenCalled();
-    expect(mockTx.set).toHaveBeenCalledTimes(2);
+    expect(mockTx.update).toHaveBeenCalledWith(
+      { path: 'shops/owner-uid' },
+      expect.objectContaining({
+        memberUids: ['owner-uid', 'staff-uid'],
+        invitedEmails: [],
+      })
+    );
+    expect(getRegistrationRequestStatus).not.toHaveBeenCalled();
   });
 
-  it('bootstraps an approved registration request as shop owner', async () => {
-    getDoc.mockResolvedValueOnce({ exists: () => false });
+  it('bootstraps an approved registration request as shop owner inside shops/{uid}', async () => {
+    getDocs
+      .mockResolvedValueOnce(makeQuerySnap([])) // memberUids query
+      .mockResolvedValueOnce(makeQuerySnap([])); // invitedEmails query
     getRegistrationRequestStatus.mockResolvedValueOnce({
       status: 'approved',
-      request: { shopName: 'Owner Shop', ownerName: 'Owner' },
+      request: { name: 'Owner Shop', ownerName: 'Owner', status: 'approved' },
     });
 
     const ownerUser = { ...staffUser, uid: 'owner-uid', email: 'owner@gmail.com' };
-    const mockTx = {
-      get: jest
-        .fn()
-        .mockResolvedValueOnce({ exists: () => false }) // userMemberships/{uid}
-        .mockResolvedValueOnce({ exists: () => false }), // shopInvites/{email}
-      set: jest.fn(),
+    const bootstrapTx = {
+      get: jest.fn().mockResolvedValueOnce({
+        exists: () => true,
+        data: () => ({
+          name: 'Owner Shop',
+          status: 'approved',
+          memberUids: [],
+          users: {},
+        }),
+      }),
       update: jest.fn(),
     };
-    const bootstrapTx = {
-      get: jest
-        .fn()
-        .mockResolvedValueOnce({ exists: () => false })
-        .mockResolvedValueOnce({ exists: () => false }),
-      set: jest.fn(),
-    };
-    runTransaction
-      .mockImplementationOnce(async (_db, fn) => fn(mockTx))
-      .mockImplementationOnce(async (_db, fn) => fn(bootstrapTx));
+    runTransaction.mockImplementationOnce(async (_db, fn) => fn(bootstrapTx));
 
     const result = await resolveUserShopAccess(ownerUser);
     expect(result).toMatchObject({
@@ -160,7 +212,12 @@ describe('ShopMembershipService', () => {
       shopName: 'Owner Shop',
       role: 'owner',
     });
-    expect(bootstrapTx.set).toHaveBeenCalledTimes(3);
+    expect(bootstrapTx.update).toHaveBeenCalledWith(
+      { path: 'shops/owner-uid' },
+      expect.objectContaining({
+        memberUids: ['owner-uid'],
+      })
+    );
   });
 
   it('rejects invalid email when granting shop access', async () => {
@@ -174,7 +231,21 @@ describe('ShopMembershipService', () => {
     ).rejects.toThrow('Enter a valid Google email address.');
   });
 
-  it('writes normalized email grant to shopInvites without pre-reading invite doc', async () => {
+  it('writes normalized email grant into shops/{shopId}.invites and invitedEmails', async () => {
+    getDocs.mockResolvedValueOnce(makeQuerySnap([]));
+    const mockTx = {
+      get: jest.fn().mockResolvedValueOnce({
+        exists: () => true,
+        data: () => ({
+          users: { 'owner-uid': { role: 'owner', status: 'active' } },
+          invites: {},
+          invitedEmails: [],
+        }),
+      }),
+      update: jest.fn(),
+    };
+    runTransaction.mockImplementationOnce(async (_db, fn) => fn(mockTx));
+
     const grant = await grantShopAccessByEmail({
       shopId: 'owner-uid',
       shopName: 'Owner Shop',
@@ -182,29 +253,34 @@ describe('ShopMembershipService', () => {
       ownerUid: 'owner-uid',
     });
 
-    expect(getDoc).not.toHaveBeenCalled();
     expect(grant.email).toBe('newstaff@gmail.com');
-    expect(setDoc).toHaveBeenCalledWith(
-      { path: 'shopInvites/newstaff@gmail.com' },
+    expect(mockTx.update).toHaveBeenCalledWith(
+      { path: 'shops/owner-uid' },
       expect.objectContaining({
-        shopId: 'owner-uid',
-        email: 'newstaff@gmail.com',
-        role: 'staff',
-        status: 'pending',
+        invitedEmails: ['newstaff@gmail.com'],
+        invites: expect.objectContaining({
+          'newstaff@gmail.com': expect.objectContaining({
+            email: 'newstaff@gmail.com',
+            role: 'staff',
+            status: 'pending',
+          }),
+        }),
       })
     );
   });
 
-  it('maps permission-denied on setDoc to invite-conflict when caller is active shop owner', async () => {
-    setDoc.mockRejectedValueOnce({ code: 'permission-denied' });
-    getDoc.mockResolvedValueOnce({
-      exists: () => true,
-      data: () => ({
-        shopId: 'owner-uid',
-        role: 'owner',
-        status: 'active',
-      }),
-    });
+  it('rejects grant when email already has a pending invite for another shop', async () => {
+    getDocs.mockResolvedValueOnce(
+      makeQuerySnap([
+        {
+          id: 'other-shop',
+          data: {
+            status: 'approved',
+            invites: { 'taken@gmail.com': { status: 'pending' } },
+          },
+        },
+      ])
+    );
 
     await expect(
       grantShopAccessByEmail({
@@ -219,16 +295,18 @@ describe('ShopMembershipService', () => {
     });
   });
 
-  it('maps permission-denied on setDoc to owner-required when caller is not active shop owner', async () => {
-    setDoc.mockRejectedValueOnce({ code: 'firestore/permission-denied' });
-    getDoc.mockResolvedValueOnce({
-      exists: () => true,
-      data: () => ({
-        shopId: 'owner-uid',
-        role: 'staff',
-        status: 'active',
+  it('rejects grant with owner-required when caller is not active shop owner', async () => {
+    getDocs.mockResolvedValueOnce(makeQuerySnap([]));
+    const mockTx = {
+      get: jest.fn().mockResolvedValueOnce({
+        exists: () => true,
+        data: () => ({
+          users: { 'staff-uid': { role: 'staff', status: 'active' } },
+        }),
       }),
-    });
+      update: jest.fn(),
+    };
+    runTransaction.mockImplementationOnce(async (_db, fn) => fn(mockTx));
 
     await expect(
       grantShopAccessByEmail({
@@ -257,15 +335,20 @@ describe('ShopMembershipService', () => {
       providerData: [{ providerId: 'google.com' }],
     };
 
-    getDoc.mockResolvedValueOnce({
-      exists: () => true,
-      data: () => ({
-        shopId: 'shop-b',
-        shopName: 'Shop B',
-        status: 'pending',
-        addedBy: 'owner-b',
-      }),
-    });
+    getDocs.mockResolvedValueOnce(
+      makeQuerySnap([
+        {
+          id: 'shop-b',
+          data: {
+            name: 'Shop B',
+            status: 'approved',
+            invites: {
+              'ownera@gmail.com': { status: 'pending', addedBy: 'owner-b' },
+            },
+          },
+        },
+      ])
+    );
 
     const invite = await checkPendingShopInvite(user, 'owner-a');
     expect(invite).toEqual({
@@ -285,14 +368,20 @@ describe('ShopMembershipService', () => {
       providerData: [{ providerId: 'google.com' }],
     };
 
-    getDoc.mockResolvedValueOnce({
-      exists: () => true,
-      data: () => ({
-        shopId: 'owner-a',
-        shopName: 'Shop A',
-        status: 'pending',
-      }),
-    });
+    getDocs.mockResolvedValueOnce(
+      makeQuerySnap([
+        {
+          id: 'owner-a',
+          data: {
+            name: 'Shop A',
+            status: 'approved',
+            invites: {
+              'ownera@gmail.com': { status: 'pending' },
+            },
+          },
+        },
+      ])
+    );
 
     const invite = await checkPendingShopInvite(user, 'owner-a');
     expect(invite).toBeNull();
@@ -306,10 +395,26 @@ describe('ShopMembershipService', () => {
       providerData: [{ providerId: 'google.com' }],
     };
 
+    getDocs.mockResolvedValueOnce(
+      makeQuerySnap([
+        {
+          id: 'shop-b',
+          data: {
+            status: 'approved',
+            invites: { 'ownera@gmail.com': { status: 'pending' } },
+          },
+        },
+      ])
+    );
+
     const mockTx = {
       get: jest.fn().mockResolvedValueOnce({
         exists: () => true,
-        data: () => ({ shopId: 'shop-b', status: 'pending' }),
+        data: () => ({
+          status: 'approved',
+          invitedEmails: ['ownera@gmail.com'],
+          invites: { 'ownera@gmail.com': { status: 'pending' } },
+        }),
       }),
       update: jest.fn(),
     };
@@ -317,10 +422,15 @@ describe('ShopMembershipService', () => {
 
     await declineShopInvite(user);
     expect(mockTx.update).toHaveBeenCalledWith(
-      { path: 'shopInvites/ownera@gmail.com' },
+      { path: 'shops/shop-b' },
       expect.objectContaining({
-        status: 'declined',
-        declinedBy: 'owner-a',
+        invitedEmails: [],
+        invites: expect.objectContaining({
+          'ownera@gmail.com': expect.objectContaining({
+            status: 'declined',
+            declinedBy: 'owner-a',
+          }),
+        }),
       })
     );
   });
@@ -334,18 +444,43 @@ describe('ShopMembershipService', () => {
       providerData: [{ providerId: 'google.com' }],
     };
 
+    getDocs.mockResolvedValueOnce(
+      makeQuerySnap([
+        {
+          id: 'owner-a',
+          data: {
+            name: 'Shop A',
+            status: 'approved',
+            memberUids: ['owner-a'],
+            users: { 'owner-a': { role: 'owner', status: 'active' } },
+          },
+        },
+      ])
+    );
+
     const mockTx = {
-      get: jest.fn().mockResolvedValueOnce({
-        exists: () => true,
-        data: () => ({
-          shopId: 'shop-b',
-          shopName: 'Shop B',
-          status: 'pending',
-          addedBy: 'owner-b',
+      get: jest
+        .fn()
+        .mockResolvedValueOnce({
+          exists: () => true,
+          data: () => ({
+            name: 'Shop B',
+            status: 'approved',
+            memberUids: ['owner-b'],
+            invitedEmails: ['ownera@gmail.com'],
+            users: {},
+            invites: {
+              'ownera@gmail.com': { status: 'pending', addedBy: 'owner-b' },
+            },
+          }),
+        })
+        .mockResolvedValueOnce({
+          exists: () => true,
+          data: () => ({
+            memberUids: ['owner-a'],
+          }),
         }),
-      }),
       update: jest.fn(),
-      set: jest.fn(),
     };
     runTransaction.mockImplementationOnce(async (_db, fn) => fn(mockTx));
 
@@ -357,17 +492,15 @@ describe('ShopMembershipService', () => {
       role: 'staff',
     });
     expect(mockTx.update).toHaveBeenCalledWith(
-      { path: 'shopInvites/ownera@gmail.com' },
-      expect.objectContaining({ status: 'accepted', acceptedBy: 'owner-a' })
+      { path: 'shops/owner-a' },
+      expect.objectContaining({ memberUids: [] })
     );
-    expect(mockTx.set).toHaveBeenCalledWith(
-      { path: 'shops/shop-b/members/owner-a' },
-      expect.objectContaining({ role: 'staff', status: 'active' }),
-      { merge: true }
-    );
-    expect(mockTx.set).toHaveBeenCalledWith(
-      { path: 'userMemberships/owner-a' },
-      expect.objectContaining({ shopId: 'shop-b', role: 'staff', status: 'active' })
+    expect(mockTx.update).toHaveBeenCalledWith(
+      { path: 'shops/shop-b' },
+      expect.objectContaining({
+        memberUids: ['owner-b', 'owner-a'],
+        invitedEmails: [],
+      })
     );
   });
 });
