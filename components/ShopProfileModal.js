@@ -304,12 +304,12 @@ export default function ShopProfileModal() {
                     </View>
                     <View style={styles.activePill}>
                       <View style={styles.greenDot} />
-                      <Text style={styles.activePillText}>Auto-Hourly</Text>
+                      <Text style={styles.activePillText}>Auto-Daily</Text>
                     </View>
                   </View>
 
                   <Text style={styles.backupScheduleText}>
-                    Backups run hourly while the app is active and online.
+                    Backups run daily (once every 24 hours) while the app is active and online.
                   </Text>
 
                   <View style={styles.lastSyncRow}>
