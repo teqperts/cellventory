@@ -1,4 +1,5 @@
 // utils/customers.js
+import { evaluateFieldMatches, parseSearchQuery } from './universalSearch';
 
 const normalizeDigits = (val) => String(val || '').replace(/\D/g, '');
 
@@ -273,32 +274,93 @@ export function computeCustomerCounts(unifiedCustomers = []) {
   };
 }
 
+function getCustomerSearchFields(item) {
+  const fields = [
+    { label: 'Name', key: 'name', value: item.name, isPrimary: true },
+    { label: 'Phone', key: 'phone', value: item.phone, isDigitField: true },
+    { label: 'Alt Phone', key: 'alt_phone', value: item.alt_phone, isDigitField: true },
+    { label: 'Email', key: 'email', value: item.email },
+    { label: 'Address', key: 'address', value: item.address },
+    { label: 'Notes', key: 'notes', value: item.notes },
+  ];
+
+  if (item.displayDevice) {
+    fields.push({ label: 'Linked Device', key: 'device_model', value: item.displayDevice });
+  }
+  if (item.displayImei) {
+    fields.push({ label: 'Linked IMEI', key: 'imei', value: item.displayImei, isDigitField: true });
+  }
+  if (item.displayIssue) {
+    fields.push({ label: 'Linked Issue', key: 'issue', value: item.displayIssue });
+  }
+
+  for (const repair of item.custRepairs || []) {
+    if (repair.device_model) {
+      fields.push({ label: 'Linked Device', key: 'device_model', value: repair.device_model });
+    }
+    if (repair.imei) {
+      fields.push({ label: 'Linked IMEI', key: 'imei', value: repair.imei, isDigitField: true });
+    }
+    if (repair.issue) {
+      fields.push({ label: 'Linked Issue', key: 'issue', value: repair.issue });
+    }
+  }
+
+  for (const enquiry of item.openEnquiries || []) {
+    if (enquiry.device_model) {
+      fields.push({ label: 'Linked Device', key: 'device_model', value: enquiry.device_model });
+    }
+    if (enquiry.imei) {
+      fields.push({ label: 'Linked IMEI', key: 'imei', value: enquiry.imei, isDigitField: true });
+    }
+    if (enquiry.notes) {
+      fields.push({ label: 'Enquiry Notes', key: 'notes', value: enquiry.notes });
+    }
+  }
+
+  return fields;
+}
+
 /**
- * Filters unified customers by status chip and customer-only search query
- * (name, phone, alt_phone, email, notes).
+ * Filters unified customers by status chip and smart search query
+ * (customer fields + linked repair/enquiry devices and IMEIs).
  */
 export function filterCustomers(unifiedCustomers = [], { search = '', filter = 'all' } = {}) {
-  const q = String(search || '').toLowerCase().trim();
-  const qDigits = normalizeDigits(q);
+  const parsed = parseSearchQuery(search);
+  const hasSearch = parsed.raw.length > 0;
+  const matched = [];
 
-  return unifiedCustomers.filter((item) => {
-    if (filter === 'in_progress' && item.statusCategory !== 'in_progress') return false;
-    if (filter === 'ready' && !item.hasReady) return false;
-    if (filter === 'overdue' && !item.hasOverdue) return false;
-    if (filter === 'khata_due' && item.balanceDue <= 0) return false;
-    if (filter === 'open_enquiry' && !item.hasOpenEnquiry) return false;
+  unifiedCustomers.forEach((item, index) => {
+    if (filter === 'in_progress' && item.statusCategory !== 'in_progress') return;
+    if (filter === 'ready' && !item.hasReady) return;
+    if (filter === 'overdue' && !item.hasOverdue) return;
+    if (filter === 'khata_due' && item.balanceDue <= 0) return;
+    if (filter === 'open_enquiry' && !item.hasOpenEnquiry) return;
 
-    if (!q) return true;
+    if (!hasSearch) {
+      matched.push({ item, matchScore: 0, index });
+      return;
+    }
 
-    const nameMatch = String(item.name || '').toLowerCase().includes(q);
-    const emailMatch = String(item.email || '').toLowerCase().includes(q);
-    const notesMatch = String(item.notes || '').toLowerCase().includes(q);
-    const phoneDigits = normalizeDigits(item.phone);
-    const altPhoneDigits = normalizeDigits(item.alt_phone);
-    const phoneMatch =
-      qDigits.length > 0 &&
-      (phoneDigits.includes(qDigits) || altPhoneDigits.includes(qDigits));
+    const evalResult = evaluateFieldMatches(item, getCustomerSearchFields(item), parsed);
+    if (!evalResult.matched) return;
 
-    return nameMatch || emailMatch || notesMatch || phoneMatch;
+    matched.push({
+      item: {
+        ...item,
+        _matchReason: evalResult.matchReason || null,
+      },
+      matchScore: evalResult.matchScore,
+      index,
+    });
   });
+
+  if (hasSearch) {
+    matched.sort((a, b) => {
+      if (b.matchScore !== a.matchScore) return b.matchScore - a.matchScore;
+      return a.index - b.index;
+    });
+  }
+
+  return matched.map((entry) => entry.item);
 }

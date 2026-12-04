@@ -128,6 +128,7 @@ export function parseSearchQuery(rawQuery) {
   else if (/\bopen\s*(repair|repairs|job|jobs)\b/.test(cleanText)) statusIntent = 'open_repairs';
   else if (/\bopen\s*(enquir|inquir)/.test(cleanText)) statusIntent = 'open_enquiries';
   else if (/\bready\b/.test(cleanText)) statusIntent = 'ready_repairs';
+  else if (/\boverdue\b/.test(cleanText)) statusIntent = 'overdue_repairs';
 
   return {
     raw: trimmed,
@@ -155,7 +156,7 @@ function getEntityPriorityTier(entityType, record) {
   return 'sale';
 }
 
-function evaluateFieldMatches(record, fields, parsed) {
+export function evaluateFieldMatches(record, fields, parsed) {
   const { cleanText, tokens, digitsOnly, tokenId, fieldHint } = parsed;
   let matchScore = 0;
   let matchReason = '';
@@ -191,7 +192,11 @@ function evaluateFieldMatches(record, fields, parsed) {
         matchScore = Math.max(matchScore, 95);
         matchReason = `Exact ${entry.label}`;
         matchedValue = entry.raw;
-      } else if (entry.digits.endsWith(digitsOnly) || entry.digits.includes(digitsOnly)) {
+      } else if (
+        entry.digits.endsWith(digitsOnly) ||
+        entry.digits.includes(digitsOnly) ||
+        (entry.digits.length >= 10 && digitsOnly.endsWith(entry.digits))
+      ) {
         const boost = entry.digits.startsWith(digitsOnly) ? 80 : 65;
         if (boost > matchScore) {
           matchScore = boost;
@@ -349,6 +354,14 @@ export function scoreAndRankResults(candidatesByEntity, parsed) {
           String(record.status || '').toLowerCase() === 'ready for delivery'
         ) {
           evalResult = { matched: true, matchScore: 85, matchReason: 'Ready for Pickup', matchedValue: record.status };
+        } else if (
+          parsed.statusIntent === 'overdue_repairs' &&
+          entityType === 'repairs' &&
+          isRepairOpen(record) &&
+          Boolean(record.delivery_date) &&
+          record.delivery_date < new Date().toISOString().slice(0, 10)
+        ) {
+          evalResult = { matched: true, matchScore: 85, matchReason: 'Overdue Repair', matchedValue: record.delivery_date };
         }
       }
 

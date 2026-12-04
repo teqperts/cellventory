@@ -33,6 +33,7 @@ export default function RepairCard({
   onDeliver,
   onCall,
   onWhatsApp,
+  matchReason,
 }) {
   const accentColor = getAccentColor(item);
   const statusTone = getStatusTone(item);
@@ -132,6 +133,13 @@ export default function RepairCard({
             )}
           </View>
         )}
+
+        {matchReason ? (
+          <View style={styles.matchPill}>
+            <Feather name="search" size={10} color={colors.primary} style={{ marginRight: 4 }} />
+            <Text style={styles.matchPillText}>{matchReason}</Text>
+          </View>
+        ) : null}
 
         {/* Row 4: Quick Actions */}
         <View style={styles.actionsRow}>
@@ -393,5 +401,22 @@ const styles = StyleSheet.create({
   chevronWrap: {
     marginLeft: 'auto',
     paddingLeft: 4,
+  },
+  matchPill: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surfaceElevated,
+    borderRadius: borderRadius.full,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    marginBottom: 8,
+  },
+  matchPillText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.primary,
   },
 });

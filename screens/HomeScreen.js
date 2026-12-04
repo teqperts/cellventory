@@ -384,6 +384,13 @@ export default function HomeScreen() {
         }}
         onCall={handleCall}
         onWhatsApp={handleSearchWhatsApp}
+        onSubmitSearch={async (submittedQuery) => {
+          const clean = String(submittedQuery || '').trim();
+          if (clean.length >= 2) {
+            const updatedRecent = await saveRecentSearch(clean);
+            setRecentSearches(updatedRecent);
+          }
+        }}
         onCreateFromQuery={handleCreateFromSearchQuery}
       />
 

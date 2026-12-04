@@ -18,7 +18,9 @@ import CustomerCard from '../components/CustomerCard';
 import CustomerModal from '../components/CustomerModal';
 import EmptyState from '../components/EmptyState';
 import FilterChipBar from '../components/FilterChipBar';
+import IMEIScannerModal from '../components/IMEIScannerModal';
 import SearchBar from '../components/SearchBar';
+import SearchResultsMeta from '../components/SearchResultsMeta';
 import { borderRadius, colors, layout, shadows } from '../constants/theme';
 import { useShop } from '../context/ShopContext';
 import {
@@ -34,6 +36,13 @@ import {
   formatINR,
 } from '../utils/customers';
 
+const CUSTOMERS_SEARCH_SUGGESTIONS = [
+  { label: 'phone:', query: 'phone:', icon: 'phone' },
+  { label: 'imei:', query: 'imei:', icon: 'smartphone' },
+  { label: 'iPhone', query: 'iPhone', icon: 'smartphone' },
+  { label: 'Samsung', query: 'Samsung', icon: 'smartphone' },
+];
+
 const FILTER_CHIPS = [
   { id: 'all', label: 'All' },
   { id: 'in_progress', label: 'In Progress' },
@@ -46,6 +55,7 @@ const FILTER_CHIPS = [
 export default function CustomersScreen() {
   const [customers, setCustomers] = useState([]);
   const [search, setSearch] = useState('');
+  const [scannerVisible, setScannerVisible] = useState(false);
   const [activeFilter, setActiveFilter] = useState('all');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -163,17 +173,28 @@ export default function CustomersScreen() {
       }
       onOpenRepair={handleOpenRepairView}
       onConvertInquiry={handleConvertInquiry}
+      matchReason={search.trim() ? item._matchReason : null}
     />
   );
 
   return (
     <View style={styles.container}>
-      {/* Inline Customer-Only Search Bar (No Popout) */}
       <SearchBar
         value={search}
         onChangeText={setSearch}
-        placeholder="Search customers by name, phone..."
+        placeholder="Search name, phone, device, IMEI..."
+        onScanPress={() => setScannerVisible(true)}
+        scanAccessibilityLabel="Scan customer device IMEI"
         containerStyle={styles.searchBarContainer}
+      />
+
+      <SearchResultsMeta
+        query={search}
+        count={filteredCustomers.length}
+        itemLabel="customer"
+        suggestions={CUSTOMERS_SEARCH_SUGGESTIONS}
+        onSelectSuggestion={setSearch}
+        onClear={() => setSearch('')}
       />
 
       {/* Compact Summary Strip */}
@@ -268,6 +289,15 @@ export default function CustomersScreen() {
         onSuccess={() => {
           setCustomerModalConfig(null);
           loadData();
+        }}
+      />
+
+      <IMEIScannerModal
+        visible={scannerVisible}
+        onClose={() => setScannerVisible(false)}
+        onScan={(code) => {
+          setScannerVisible(false);
+          setSearch(code);
         }}
       />
     </View>

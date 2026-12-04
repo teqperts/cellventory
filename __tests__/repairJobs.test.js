@@ -173,4 +173,40 @@ describe('job-centric repair list data', () => {
       totalBalanceDue: 3500,
     });
   });
+
+  it('supports #token IDs, multi-token queries, digit normalization, and status intents', () => {
+    const jobs = buildRepairJobs(
+      [{ id: 5, name: 'Asha Patel', phone: '9876543210' }],
+      [
+        {
+          id: 12,
+          customer_id: 5,
+          purpose: 'Repair / Service',
+          device_model: 'Pixel 8',
+          imei: '356789012345678',
+          issue: 'Screen replacement',
+          notes: 'Urgent pickup',
+          status: 'Ready for Delivery',
+          delivery_date: '2026-11-28',
+        },
+        {
+          id: 15,
+          customer_id: 5,
+          purpose: 'Repair / Service',
+          device_model: 'iPhone 13',
+          status: 'In Progress',
+          delivery_date: '2026-11-25',
+        },
+      ],
+      today
+    );
+
+    expect(filterRepairJobs(jobs, { search: '#12', showAll: true }).map((j) => j.id)).toEqual([12]);
+    expect(filterRepairJobs(jobs, { search: 'Asha Pixel', showAll: true }).map((j) => j.id)).toEqual([12]);
+    expect(filterRepairJobs(jobs, { search: 'phone:+91 98765-43210', showAll: true })).toHaveLength(2);
+    expect(filterRepairJobs(jobs, { search: 'imei:356789', showAll: true }).map((j) => j.id)).toEqual([12]);
+    expect(filterRepairJobs(jobs, { search: 'Urgent', showAll: true }).map((j) => j.id)).toEqual([12]);
+    expect(filterRepairJobs(jobs, { search: 'ready', showAll: true }).map((j) => j.id)).toEqual([12]);
+    expect(filterRepairJobs(jobs, { search: 'overdue', showAll: true }).map((j) => j.id)).toEqual([15]);
+  });
 });

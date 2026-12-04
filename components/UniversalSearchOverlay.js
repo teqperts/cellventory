@@ -22,8 +22,16 @@ const QUICK_PROMPTS = [
   { label: 'Open Repairs', query: 'open repairs', icon: 'tool' },
   { label: 'Open Enquiries', query: 'open enquiries', icon: 'help-circle' },
   { label: 'Ready for Pickup', query: 'ready', icon: 'check-circle' },
+  { label: 'Overdue', query: 'overdue', icon: 'clock' },
   { label: 'Low Stock', query: 'low stock', icon: 'alert-triangle' },
   { label: 'Out of Stock', query: 'out of stock', icon: 'x-octagon' },
+];
+
+const PREFIX_HELPERS = [
+  { label: '#Token', prefix: '#' },
+  { label: 'imei:', prefix: 'imei:' },
+  { label: 'phone:', prefix: 'phone:' },
+  { label: 'job:', prefix: 'job:' },
 ];
 
 export default function UniversalSearchOverlay({
@@ -45,6 +53,7 @@ export default function UniversalSearchOverlay({
   onCall,
   onWhatsApp,
   onCreateFromQuery,
+  onSubmitSearch,
 }) {
   const insets = useSafeAreaInsets();
   const inputRef = useRef(null);
@@ -174,6 +183,7 @@ export default function UniversalSearchOverlay({
                 placeholderTextColor={colors.textMuted}
                 autoCorrect={false}
                 returnKeyType="search"
+                onSubmitEditing={() => onSubmitSearch?.(query)}
               />
 
               {loading && (
@@ -323,6 +333,22 @@ export default function UniversalSearchOverlay({
                     >
                       <Feather name={prompt.icon} size={12} color={colors.primary} style={{ marginRight: 6 }} />
                       <Text style={styles.discoveryChipText}>{prompt.label}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+
+              <View style={styles.discoverySection}>
+                <Text style={styles.discoveryTitle}>SMART PREFIXES</Text>
+                <View style={styles.chipWrap}>
+                  {PREFIX_HELPERS.map((helper) => (
+                    <TouchableOpacity
+                      key={helper.prefix}
+                      style={styles.discoveryChip}
+                      onPress={() => onChangeQuery(helper.prefix)}
+                      activeOpacity={0.75}
+                    >
+                      <Text style={styles.discoveryChipText}>{helper.label}</Text>
                     </TouchableOpacity>
                   ))}
                 </View>

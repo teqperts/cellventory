@@ -14,17 +14,28 @@ import {
 
 import CustomerModal from '../components/CustomerModal';
 import EmptyState from '../components/EmptyState';
+import IMEIScannerModal from '../components/IMEIScannerModal';
 import SearchBar from '../components/SearchBar';
+import SearchResultsMeta from '../components/SearchResultsMeta';
 import StatusBadge from '../components/StatusBadge';
 import { borderRadius, colors, layout, shadows } from '../constants/theme';
 import { useShop } from '../context/ShopContext';
 import { getOpenEnquiries } from '../database/Helper';
+import { filterEnquiries } from '../utils/enquiries';
+
+const ENQUIRIES_SEARCH_SUGGESTIONS = [
+  { label: 'phone:', query: 'phone:', icon: 'phone' },
+  { label: 'imei:', query: 'imei:', icon: 'smartphone' },
+  { label: 'Screen', query: 'screen', icon: 'tool' },
+  { label: 'Battery', query: 'battery', icon: 'battery' },
+];
 
 export default function EnquiriesScreen() {
   const navigation = useNavigation();
   const { dataVersion } = useShop();
   const [enquiries, setEnquiries] = useState([]);
   const [search, setSearch] = useState('');
+  const [scannerVisible, setScannerVisible] = useState(false);
   const [modalConfig, setModalConfig] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -48,20 +59,10 @@ export default function EnquiriesScreen() {
     }, [loadEnquiries, dataVersion])
   );
 
-  const filteredEnquiries = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    if (!query) return enquiries;
-
-    return enquiries.filter((enquiry) =>
-      [
-        enquiry.customer_name || enquiry.name,
-        enquiry.customer_phone || enquiry.phone,
-        enquiry.device_model,
-        enquiry.imei,
-        enquiry.notes,
-      ].some((value) => String(value || '').toLowerCase().includes(query))
-    );
-  }, [enquiries, search]);
+  const filteredEnquiries = useMemo(
+    () => filterEnquiries(enquiries, { search }),
+    [enquiries, search]
+  );
 
   const handleConvertToRepair = (enquiry) => {
     setModalConfig({ action: 'Repair', enquiry });
@@ -106,6 +107,12 @@ export default function EnquiriesScreen() {
         {Number(item.estimated_cost) > 0 ? (
           <Text style={styles.quote}>Quoted: ₹{item.estimated_cost}</Text>
         ) : null}
+        {search.trim() && item._matchReason ? (
+          <View style={styles.matchPill}>
+            <Feather name="search" size={10} color={colors.primary} style={{ marginRight: 4 }} />
+            <Text style={styles.matchPillText}>{item._matchReason}</Text>
+          </View>
+        ) : null}
       </TouchableOpacity>
 
       <View style={styles.actions}>
@@ -144,8 +151,20 @@ export default function EnquiriesScreen() {
       <SearchBar
         value={search}
         onChangeText={setSearch}
-        placeholder="Search name, phone, device, or notes..."
+        placeholder="Search name, phone, device, IMEI, #id..."
+        onScanPress={() => setScannerVisible(true)}
+        scanAccessibilityLabel="Scan enquiry IMEI"
         containerStyle={styles.searchBar}
+      />
+
+      <SearchResultsMeta
+        query={search}
+        count={filteredEnquiries.length}
+        itemLabel="enquiry"
+        itemLabelPlural="enquiries"
+        suggestions={ENQUIRIES_SEARCH_SUGGESTIONS}
+        onSelectSuggestion={setSearch}
+        onClear={() => setSearch('')}
       />
 
       {loading ? (
@@ -193,6 +212,15 @@ export default function EnquiriesScreen() {
         onSuccess={() => {
           setModalConfig(null);
           loadEnquiries();
+        }}
+      />
+
+      <IMEIScannerModal
+        visible={scannerVisible}
+        onClose={() => setScannerVisible(false)}
+        onScan={(code) => {
+          setScannerVisible(false);
+          setSearch(code);
         }}
       />
     </View>
@@ -337,5 +365,22 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  matchPill: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surfaceElevated,
+    borderRadius: borderRadius.full,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    marginTop: 8,
+  },
+  matchPillText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.primary,
   },
 });

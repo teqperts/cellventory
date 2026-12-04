@@ -27,6 +27,7 @@ export default function SearchBar({
         onChangeText={onChangeText}
         autoCorrect={autoCorrect}
         clearButtonMode="while-editing"
+        returnKeyType="search"
         {...inputProps}
       />
       {Boolean(value) && (

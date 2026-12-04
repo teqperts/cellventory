@@ -141,7 +141,7 @@ describe('Customer UI Helpers', () => {
     expect(counts.activeRepairsCount).toBe(2);
   });
 
-  it('filters by chip and strictly searches customer fields only', () => {
+  it('filters by chip and searches customer fields as well as linked devices/IMEIs', () => {
     const unified = buildUnifiedCustomers(
       sampleCustomers,
       sampleRepairs,
@@ -153,9 +153,16 @@ describe('Customer UI Helpers', () => {
     expect(filterCustomers(unified, { filter: 'open_enquiry' })).toHaveLength(2);
     expect(filterCustomers(unified, { search: 'Amit' })).toHaveLength(1);
     expect(filterCustomers(unified, { search: '9988776655' })).toHaveLength(1);
+    expect(filterCustomers(unified, { search: '+91 98765-43210' })).toHaveLength(1);
     expect(filterCustomers(unified, { search: 'amit@example.com' })).toHaveLength(1);
     expect(filterCustomers(unified, { search: 'Accessory buyer' })).toHaveLength(1);
-    // Device model should NOT match in customer-only search
-    expect(filterCustomers(unified, { search: 'iPhone 13' })).toHaveLength(0);
+
+    // Linked repair & enquiry device models also match with a match reason hint
+    const linkedDeviceMatch = filterCustomers(unified, { search: 'iPhone 13' });
+    expect(linkedDeviceMatch).toHaveLength(1);
+    expect(linkedDeviceMatch[0]._matchReason).toBe('Matched Linked Device');
+
+    const linkedEnquiryMatch = filterCustomers(unified, { search: 'Amit MacBook' });
+    expect(linkedEnquiryMatch).toHaveLength(1);
   });
 });

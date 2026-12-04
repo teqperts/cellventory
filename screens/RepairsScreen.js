@@ -21,6 +21,7 @@ import FilterChipBar from '../components/FilterChipBar';
 import IMEIScannerModal from '../components/IMEIScannerModal';
 import RepairCard from '../components/RepairCard';
 import SearchBar from '../components/SearchBar';
+import SearchResultsMeta from '../components/SearchResultsMeta';
 import { borderRadius, colors, layout, shadows } from '../constants/theme';
 import { useShop } from '../context/ShopContext';
 import {
@@ -51,6 +52,14 @@ const SORT_OPTIONS = [
   { id: 'overdue_first', label: 'Urgency First' },
   { id: 'due_soon', label: 'Due Date Soonest' },
   { id: 'balance_desc', label: 'Balance: High → Low' },
+];
+
+const REPAIRS_SEARCH_SUGGESTIONS = [
+  { label: 'Ready', query: 'ready', icon: 'check-circle' },
+  { label: 'Overdue', query: 'overdue', icon: 'clock' },
+  { label: '#Token', query: '#', icon: 'hash' },
+  { label: 'imei:', query: 'imei:', icon: 'smartphone' },
+  { label: 'phone:', query: 'phone:', icon: 'phone' },
 ];
 
 export default function RepairsScreen() {
@@ -295,10 +304,19 @@ export default function RepairsScreen() {
       <SearchBar
         value={search}
         onChangeText={setSearch}
-        placeholder="Search device, customer, phone, IMEI, token..."
+        placeholder="Search device, customer, phone, IMEI, #token..."
         onScanPress={() => setScannerVisible(true)}
         scanAccessibilityLabel="Scan repair IMEI"
         containerStyle={styles.searchBar}
+      />
+
+      <SearchResultsMeta
+        query={search}
+        count={matchingRepairs.length}
+        itemLabel="repair"
+        suggestions={REPAIRS_SEARCH_SUGGESTIONS}
+        onSelectSuggestion={setSearch}
+        onClear={() => setSearch('')}
       />
 
       {/* Compact Repairs Pulse Strip */}
@@ -401,6 +419,7 @@ export default function RepairsScreen() {
               onDeliver={handleDeliver}
               onCall={handleCall}
               onWhatsApp={handleWhatsApp}
+              matchReason={search.trim() ? item._matchReason : null}
             />
           )}
           contentContainerStyle={styles.listContent}

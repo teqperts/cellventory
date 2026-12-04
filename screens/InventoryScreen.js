@@ -22,14 +22,24 @@ import CustomerModal from '../components/CustomerModal';
 import QuickRestockModal from '../components/QuickRestockModal';
 import QuickSaleModal from '../components/QuickSaleModal';
 import SearchBar from '../components/SearchBar';
+import SearchResultsMeta from '../components/SearchResultsMeta';
 import { borderRadius, colors, layout, shadows } from '../constants/theme';
 import { useShop } from '../context/ShopContext';
+import { filterAndSortInventory } from '../utils/inventory';
 import {
   adjustItemQuantity,
   computeFinancialSummary,
   getAllItems,
   getItemByIMEI,
 } from '../database/Helper';
+
+const INVENTORY_SEARCH_SUGGESTIONS = [
+  { label: 'Low Stock', query: 'low stock', icon: 'alert-triangle' },
+  { label: 'Out of Stock', query: 'out of stock', icon: 'x-octagon' },
+  { label: 'Screen', query: 'screen', icon: 'smartphone' },
+  { label: 'Battery', query: 'battery', icon: 'battery' },
+  { label: 'imei:', query: 'imei:', icon: 'hash' },
+];
 
 const CATEGORY_FILTERS = [
   'All',
@@ -230,46 +240,16 @@ export default function InventoryScreen({ route }) {
   };
 
   // Filtered & Sorted items
-  const filteredItems = useMemo(() => {
-    const result = items.filter((item) => {
-      if (activeCategory === 'Low Stock' && (item.quantity <= 0 || item.quantity >= 10)) {
-        return false;
-      }
-      if (activeCategory === 'Out of Stock' && item.quantity > 0) return false;
-      if (
-        !['All', 'Low Stock', 'Out of Stock'].includes(activeCategory) &&
-        item.category !== activeCategory
-      ) {
-        return false;
-      }
-
-      if (activeBrand !== 'All' && (item.brand || '').trim().toLowerCase() !== activeBrand.toLowerCase()) {
-        return false;
-      }
-
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const name = (item.name || '').toLowerCase();
-        const brand = (item.brand || '').toLowerCase();
-        const model = (item.model || '').toLowerCase();
-        const imei = (item.imei || '').toLowerCase();
-        if (!name.includes(q) && !brand.includes(q) && !model.includes(q) && !imei.includes(q)) {
-          return false;
-        }
-      }
-
-      return true;
-    });
-
-    return result.sort((a, b) => {
-      if (sortBy === 'stock_asc') return a.quantity - b.quantity;
-      if (sortBy === 'stock_desc') return b.quantity - a.quantity;
-      if (sortBy === 'price_desc') return (b.selling_price || 0) - (a.selling_price || 0);
-      if (sortBy === 'price_asc') return (a.selling_price || 0) - (b.selling_price || 0);
-      if (sortBy === 'name_asc') return (a.name || '').localeCompare(b.name || '');
-      return b.id - a.id;
-    });
-  }, [items, activeCategory, activeBrand, searchQuery, sortBy]);
+  const filteredItems = useMemo(
+    () =>
+      filterAndSortInventory(items, {
+        search: searchQuery,
+        category: activeCategory,
+        brand: activeBrand,
+        sortBy,
+      }),
+    [items, activeCategory, activeBrand, searchQuery, sortBy]
+  );
 
   const activeSortLabel = useMemo(
     () => SORT_OPTIONS.find((opt) => opt.id === sortBy)?.label || 'Newest First',
@@ -286,9 +266,10 @@ export default function InventoryScreen({ route }) {
         onAdjustQty={handleQuickAdjust}
         onSell={handleOpenSaleModal}
         onRestock={handleOpenRestockModal}
+        matchReason={searchQuery.trim() ? item._matchReason : null}
       />
     ),
-    [handleOpenItemDetails, handleQuickAdjust, handleOpenSaleModal, handleOpenRestockModal]
+    [handleOpenItemDetails, handleQuickAdjust, handleOpenSaleModal, handleOpenRestockModal, searchQuery]
   );
 
   const listHeader = useMemo(
@@ -503,6 +484,15 @@ export default function InventoryScreen({ route }) {
           <Text style={styles.addTopBtnText}>Add</Text>
         </TouchableOpacity>
       </View>
+
+      <SearchResultsMeta
+        query={searchQuery}
+        count={filteredItems.length}
+        itemLabel="item"
+        suggestions={INVENTORY_SEARCH_SUGGESTIONS}
+        onSelectSuggestion={setSearchQuery}
+        onClear={() => setSearchQuery('')}
+      />
 
       {/* Scrollable Valuation, Filters & Item List */}
       <FlatList

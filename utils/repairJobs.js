@@ -1,3 +1,5 @@
+import { evaluateFieldMatches, parseSearchQuery } from './universalSearch';
+
 function isInquiry(record) {
   const purpose = (record.purpose || '').toLowerCase();
   const status = (record.status || '').toLowerCase();
@@ -124,32 +126,79 @@ export function computeRepairSummary(jobs = []) {
   };
 }
 
+function getRepairSearchFields(job) {
+  return [
+    { label: 'Device', key: 'device_model', value: job.device_model, isPrimary: true },
+    { label: 'Customer', key: 'customer_name', value: job.customer?.name || job.customer_name, isPrimary: true },
+    { label: 'Phone', key: 'phone', value: job.customer?.phone || job.customer_phone, isDigitField: true },
+    { label: 'Alt Phone', key: 'alt_phone', value: job.alt_phone, isDigitField: true },
+    { label: 'IMEI', key: 'imei', value: job.imei, isDigitField: true },
+    { label: 'Issue', key: 'issue', value: job.issue },
+    { label: 'Purpose', key: 'purpose', value: job.purpose },
+    { label: 'Status', key: 'status', value: job.status },
+    { label: 'Notes', key: 'notes', value: job.notes },
+  ];
+}
+
 export function filterRepairJobs(
   jobs,
   { search = '', statusFilter = 'all', sortBy = 'newest', showAll = false, limit = 10 } = {}
 ) {
-  const query = search.trim().toLowerCase();
-  const filtered = jobs.filter((job) => {
-    if (statusFilter === 'in_progress' && (job.isDelivered || job.isReady)) return false;
-    if (statusFilter === 'ready' && !job.isReady) return false;
-    if (statusFilter === 'overdue' && !job.isOverdue) return false;
-    if (statusFilter === 'due' && job.balanceDue <= 0) return false;
-    if (statusFilter === 'delivered' && !job.isDelivered) return false;
+  const parsed = parseSearchQuery(search);
+  const hasSearch = parsed.raw.length > 0;
+  const matched = [];
 
-    if (!query) return true;
-    const searchable = [
-      job.device_model,
-      job.issue,
-      job.imei,
-      job.id,
-      job.purpose,
-      job.customer?.name,
-      job.customer?.phone,
-      job.alt_phone,
-    ];
-    return searchable.some((value) => String(value || '').toLowerCase().includes(query));
-  });
+  for (const job of jobs) {
+    if (statusFilter === 'in_progress' && (job.isDelivered || job.isReady)) continue;
+    if (statusFilter === 'ready' && !job.isReady) continue;
+    if (statusFilter === 'overdue' && !job.isOverdue) continue;
+    if (statusFilter === 'due' && job.balanceDue <= 0) continue;
+    if (statusFilter === 'delivered' && !job.isDelivered) continue;
 
-  const sorted = sortRepairJobs(filtered, sortBy);
-  return showAll ? sorted : sorted.slice(0, limit);
+    if (!hasSearch) {
+      matched.push({ job, matchScore: 0 });
+      continue;
+    }
+
+    let evalResult = evaluateFieldMatches(job, getRepairSearchFields(job), parsed);
+
+    if (!evalResult.matched && parsed.statusIntent) {
+      if (parsed.statusIntent === 'ready_repairs' && job.isReady) {
+        evalResult = { matched: true, matchScore: 85, matchReason: 'Ready for Pickup' };
+      } else if (parsed.statusIntent === 'overdue_repairs' && job.isOverdue) {
+        evalResult = { matched: true, matchScore: 85, matchReason: 'Overdue Repair' };
+      } else if (parsed.statusIntent === 'open_repairs' && !job.isDelivered) {
+        evalResult = { matched: true, matchScore: 80, matchReason: 'Open Repair' };
+      }
+    }
+
+    if (!evalResult.matched) continue;
+
+    matched.push({
+      job: {
+        ...job,
+        _matchReason: evalResult.matchReason || null,
+      },
+      matchScore: evalResult.matchScore,
+    });
+  }
+
+  const sortedByPref = sortRepairJobs(
+    matched.map((entry) => entry.job),
+    sortBy
+  );
+
+  let finalList = sortedByPref;
+  if (hasSearch) {
+    const scoreByKey = new Map(matched.map((entry) => [entry.job.jobKey || entry.job.id, entry.matchScore]));
+    const indexMap = new Map(sortedByPref.map((job, idx) => [job.jobKey || job.id, idx]));
+    finalList = [...sortedByPref].sort((a, b) => {
+      const scoreDiff =
+        (scoreByKey.get(b.jobKey || b.id) || 0) - (scoreByKey.get(a.jobKey || a.id) || 0);
+      if (scoreDiff !== 0) return scoreDiff;
+      return (indexMap.get(a.jobKey || a.id) || 0) - (indexMap.get(b.jobKey || b.id) || 0);
+    });
+  }
+
+  return showAll ? finalList : finalList.slice(0, limit);
 }

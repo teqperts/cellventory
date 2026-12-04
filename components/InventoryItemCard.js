@@ -4,7 +4,7 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 import { borderRadius, colors, shadows } from '../constants/theme';
 
-function InventoryItemCard({ item, onPress, onAdjustQty, onSell, onRestock }) {
+function InventoryItemCard({ item, onPress, onAdjustQty, onSell, onRestock, matchReason }) {
   const isOutOfStock = item.quantity === 0;
   const isLowStock = item.quantity > 0 && item.quantity < 10;
 
@@ -124,6 +124,13 @@ function InventoryItemCard({ item, onPress, onAdjustQty, onSell, onRestock }) {
           <Text style={styles.notes} numberOfLines={1}>
             📝 {item.notes}
           </Text>
+        ) : null}
+
+        {matchReason ? (
+          <View style={styles.matchPill}>
+            <Feather name="search" size={10} color={colors.primary} style={{ marginRight: 4 }} />
+            <Text style={styles.matchPillText}>{matchReason}</Text>
+          </View>
         ) : null}
 
         {/* Row 4: Quick Actions */}
@@ -381,5 +388,22 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     color: colors.accent,
     fontWeight: '700',
+  },
+  matchPill: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surfaceElevated,
+    borderRadius: borderRadius.full,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    marginBottom: 6,
+  },
+  matchPillText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.primary,
   },
 });

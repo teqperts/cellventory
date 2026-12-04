@@ -1,3 +1,5 @@
+import { evaluateFieldMatches, parseSearchQuery } from './universalSearch';
+
 export function isUnconvertedEnquiry(record) {
   if (!record) return false;
 
@@ -65,4 +67,46 @@ export function extractEnquiryPrefill(record) {
     advancePaid,
     deliveryDate: record.delivery_date ?? record.displayDueDate ?? '',
   };
+}
+
+function getEnquirySearchFields(enquiry) {
+  return [
+    { label: 'Customer', key: 'customer_name', value: enquiry.customer_name || enquiry.name, isPrimary: true },
+    { label: 'Device', key: 'device_model', value: enquiry.device_model, isPrimary: true },
+    { label: 'Phone', key: 'phone', value: enquiry.customer_phone || enquiry.phone, isDigitField: true },
+    { label: 'Alt Phone', key: 'alt_phone', value: enquiry.alt_phone, isDigitField: true },
+    { label: 'IMEI', key: 'imei', value: enquiry.imei, isDigitField: true },
+    { label: 'Status', key: 'status', value: enquiry.status },
+    { label: 'Notes', key: 'notes', value: enquiry.notes },
+  ];
+}
+
+/**
+ * Filters and ranks enquiries with multi-token, #id, prefix (phone:/imei:),
+ * and digit-normalized matching.
+ */
+export function filterEnquiries(enquiries = [], { search = '' } = {}) {
+  const parsed = parseSearchQuery(search);
+  if (!parsed.raw) return enquiries;
+
+  const matched = [];
+  enquiries.forEach((enquiry, index) => {
+    const evalResult = evaluateFieldMatches(enquiry, getEnquirySearchFields(enquiry), parsed);
+    if (!evalResult.matched) return;
+    matched.push({
+      enquiry: {
+        ...enquiry,
+        _matchReason: evalResult.matchReason || null,
+      },
+      matchScore: evalResult.matchScore,
+      index,
+    });
+  });
+
+  matched.sort((a, b) => {
+    if (b.matchScore !== a.matchScore) return b.matchScore - a.matchScore;
+    return a.index - b.index;
+  });
+
+  return matched.map((entry) => entry.enquiry);
 }

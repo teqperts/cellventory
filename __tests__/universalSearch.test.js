@@ -129,5 +129,23 @@ describe('Universal Search Engine', () => {
       expect(res.results).toHaveLength(1);
       expect(res.results[0].entityType).toBe('sales');
     });
+
+    it('detects overdue status intent in parseSearchQuery and scoreAndRankResults', () => {
+      const parsed = parseSearchQuery('overdue');
+      expect(parsed.statusIntent).toBe('overdue_repairs');
+
+      const ranked = scoreAndRankResults(
+        {
+          repairs: [
+            { id: 1, customer_name: 'Amit', device_model: 'Pixel 7', status: 'In Progress', delivery_date: '2020-01-01' },
+            { id: 2, customer_name: 'Neha', device_model: 'iPhone 14', status: 'Delivered', delivery_date: '2020-01-01' },
+          ],
+        },
+        parsed
+      );
+      expect(ranked).toHaveLength(1);
+      expect(ranked[0].data.id).toBe(1);
+      expect(ranked[0].matchReason).toBe('Overdue Repair');
+    });
   });
 });

@@ -1,5 +1,6 @@
 import {
   extractEnquiryPrefill,
+  filterEnquiries,
   isUnconvertedEnquiry,
   partitionCustomerRecords,
 } from '../utils/enquiries';
@@ -60,5 +61,34 @@ describe('enquiry lifecycle classification', () => {
     });
     expect(prefill.deviceModel).toBe('');
     expect(prefill.estimatedCost).toBe('');
+  });
+
+  it('filters and ranks enquiries with multi-token, #id, and phone/IMEI normalization', () => {
+    const enquiries = [
+      {
+        id: 7,
+        customer_name: 'Riya Verma',
+        customer_phone: '9876543210',
+        alt_phone: '9123456780',
+        device_model: 'iPhone 14',
+        imei: '862900030123457',
+        notes: 'Battery replacement quote',
+        status: 'Open',
+      },
+      {
+        id: 8,
+        customer_name: 'Karan',
+        customer_phone: '9988776655',
+        device_model: 'Samsung S23',
+        notes: 'Screen guard',
+        status: 'Open',
+      },
+    ];
+
+    expect(filterEnquiries(enquiries, { search: 'Riya iPhone' }).map((e) => e.id)).toEqual([7]);
+    expect(filterEnquiries(enquiries, { search: '#8' }).map((e) => e.id)).toEqual([8]);
+    expect(filterEnquiries(enquiries, { search: '91234 56780' }).map((e) => e.id)).toEqual([7]);
+    expect(filterEnquiries(enquiries, { search: 'imei:0123457' }).map((e) => e.id)).toEqual([7]);
+    expect(filterEnquiries(enquiries, { search: 'Screen' }).map((e) => e.id)).toEqual([8]);
   });
 });

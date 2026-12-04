@@ -26,6 +26,7 @@ export default function CustomerCard({
   onAddPhone,
   onOpenRepair,
   onConvertInquiry,
+  matchReason,
 }) {
   const cleanPh = String(item.phone || '').replace(/[^0-9]/g, '');
   const hasPhone = cleanPh.length >= 6;
@@ -159,6 +160,13 @@ export default function CustomerCard({
             ) : null}
           </View>
         )}
+
+        {matchReason ? (
+          <View style={styles.matchPill}>
+            <Feather name="search" size={10} color={colors.primary} style={{ marginRight: 4 }} />
+            <Text style={styles.matchPillText}>{matchReason}</Text>
+          </View>
+        ) : null}
 
         {/* Row 3: Quiet Action Bar */}
         <View style={styles.actionsRow}>
@@ -451,5 +459,22 @@ const styles = StyleSheet.create({
   chevronWrap: {
     marginLeft: 'auto',
     paddingLeft: 4,
+  },
+  matchPill: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surfaceElevated,
+    borderRadius: borderRadius.full,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    marginBottom: 8,
+  },
+  matchPillText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.primary,
   },
 });
