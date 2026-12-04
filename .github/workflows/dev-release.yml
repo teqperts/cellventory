@@ -1,0 +1,130 @@
+name: Dev Release
+
+on:
+  push:
+    branches:
+      - development
+  workflow_dispatch:
+    inputs:
+      release_type:
+        description: What to release to the development channel
+        required: true
+        default: ota
+        type: choice
+        options:
+          - ota
+          - build
+          - both
+      message:
+        description: Optional OTA update / build note (defaults to commit message)
+        required: false
+        default: ''
+        type: string
+
+concurrency:
+  group: dev-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Test & Validate Config
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Jest test suite
+        run: npm test
+
+      - name: Validate development Expo config
+        env:
+          EXPO_PUBLIC_APP_VARIANT: development
+        run: npx expo config --type public > /dev/null
+
+  eas-build:
+    name: EAS Development Android Build
+    needs: test
+    if: github.event_name == 'workflow_dispatch' && (inputs.release_type == 'build' || inputs.release_type == 'both')
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Expo & EAS
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Android development APK
+        id: build
+        run: |
+          BUILD_JSON=$(npx eas-cli build --profile development --platform android --non-interactive --json)
+          echo "$BUILD_JSON" > eas-build.json
+          node -e "
+            const fs = require('fs');
+            const raw = JSON.parse(fs.readFileSync('eas-build.json', 'utf8'));
+            const build = Array.isArray(raw) ? raw[0] : raw;
+            const summary = [
+              '### EAS Development Android Build',
+              '- **Build ID**: ' + (build.id || 'N/A'),
+              '- **Status**: ' + (build.status || 'N/A'),
+              '- **Build Page**: ' + (build.buildDetailsPageUrl || ('https://expo.dev/accounts/teqperts/projects/cellventory/builds/' + build.id)),
+              '- **APK URL**: ' + (build.artifacts?.buildUrl || 'Check build page'),
+            ].join('\n');
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + '\n');
+          "
+
+  eas-update:
+    name: EAS Development OTA Update
+    needs: test
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.release_type == 'ota' || inputs.release_type == 'both'))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Expo & EAS
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Publish OTA update to development channel
+        env:
+          INPUT_MESSAGE: ${{ github.event.inputs.message }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          MESSAGE="${INPUT_MESSAGE:-$COMMIT_MESSAGE}"
+          if [ -z "$MESSAGE" ]; then
+            MESSAGE="Development OTA update (${GITHUB_SHA::7})"
+          fi
+          npx eas-cli update --branch development --platform android --message "$MESSAGE" --non-interactive

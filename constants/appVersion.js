@@ -46,13 +46,15 @@ const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'S
 
 /**
  * Resolves the human-readable release stage label from the active EAS Update channel.
- * - preview / local dev -> "Beta"
- * - production          -> "" (no prerelease badge)
+ * - development / dev / beta / local dev -> "Beta"
+ * - preview                              -> "Preview"
+ * - production                           -> "" (no prerelease badge)
  */
 export function getReleaseStageForChannel(channel) {
   const normalized = typeof channel === 'string' ? channel.trim().toLowerCase() : '';
   if (normalized === 'production') return '';
-  if (normalized === 'preview' || normalized === 'beta' || !normalized) return 'Beta';
+  if (normalized === 'preview') return 'Preview';
+  if (normalized === 'development' || normalized === 'dev' || normalized === 'beta' || !normalized) return 'Beta';
   return normalized.charAt(0).toUpperCase() + normalized.slice(1);
 }
 

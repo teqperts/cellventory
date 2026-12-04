@@ -23,13 +23,16 @@ import {
 describe('appVersion metadata helpers', () => {
   it('maps channels to release stage labels', () => {
     expect(getReleaseStageForChannel(null)).toBe('Beta');
-    expect(getReleaseStageForChannel('preview')).toBe('Beta');
+    expect(getReleaseStageForChannel('development')).toBe('Beta');
+    expect(getReleaseStageForChannel('dev')).toBe('Beta');
     expect(getReleaseStageForChannel('beta')).toBe('Beta');
+    expect(getReleaseStageForChannel('preview')).toBe('Preview');
     expect(getReleaseStageForChannel('production')).toBe('');
   });
 
   it('formats version labels by channel', () => {
-    expect(getFormattedAppVersion({ channel: 'preview' })).toBe(`v${APP_VERSION} Beta`);
+    expect(getFormattedAppVersion({ channel: 'development' })).toBe(`v${APP_VERSION} Beta`);
+    expect(getFormattedAppVersion({ channel: 'preview' })).toBe(`v${APP_VERSION} Preview`);
     expect(getFormattedAppVersion({ channel: 'production' })).toBe(`v${APP_VERSION}`);
   });
 
@@ -51,8 +54,8 @@ describe('appVersion metadata helpers', () => {
       updateId: 'abd7ae4c-7b2d-4af7-8f83-bdd27e8ef6cd',
       isEmbeddedLaunch: false,
     });
-    expect(info.stage).toBe('Beta');
-    expect(info.versionLabel).toBe(`v${APP_VERSION} Beta`);
+    expect(info.stage).toBe('Preview');
+    expect(info.versionLabel).toBe(`v${APP_VERSION} Preview`);
     expect(info.formattedDate).toBe('5 Dec 2026');
     expect(info.channel).toBe('preview');
     expect(info.updateIdShort).toBe('abd7ae4c');
@@ -79,7 +82,7 @@ describe('appVersion metadata helpers', () => {
 
     expect(info.id).toBe('d1b1a672-da8f-4e82-8b9a-137113866066');
     expect(info.updateIdShort).toBe('d1b1a672');
-    expect(info.versionLabel).toBe('v1.0.2 Beta');
+    expect(info.versionLabel).toBe('v1.0.2 Preview');
     expect(info.channel).toBe('preview');
     expect(info.formattedDateTime).toBe('28 Nov 2026, 1:18 PM');
   });
@@ -101,7 +104,7 @@ describe('appVersion metadata helpers', () => {
     });
 
     it('falls back to EXPO_PUBLIC_APP_VARIANT and EXPO_PUBLIC_APP_VERSION when expo-updates is empty', () => {
-      process.env.EXPO_PUBLIC_APP_VARIANT = 'preview';
+      process.env.EXPO_PUBLIC_APP_VARIANT = 'development';
       process.env.EXPO_PUBLIC_APP_VERSION = '1.0.0';
 
       const info = getAppUpdateInfo({ channel: null, manifest: null });
@@ -118,21 +121,24 @@ describe('appVersion metadata helpers', () => {
         manifest: { extra: { expoClient: { version: '1.0.9' } } },
       });
       expect(info.version).toBe('1.0.9');
-      expect(info.versionLabel).toBe('v1.0.9 Beta');
+      expect(info.versionLabel).toBe('v1.0.9 Preview');
     });
 
-    it('resolves distinct versions per profile in app.config.js', () => {
+    it('resolves distinct variants and version 1.0.0 per profile in app.config.js', () => {
       const resolveConfig = require('../app.config.js');
       delete process.env.EXPO_PUBLIC_APP_VERSION;
 
       delete process.env.EXPO_PUBLIC_APP_VARIANT;
       expect(resolveConfig({}).version).toBe('1.0.0');
+      expect(resolveConfig({}).extra.appVariant).toBe('preview');
+
+      process.env.EXPO_PUBLIC_APP_VARIANT = 'development';
+      expect(resolveConfig({}).version).toBe('1.0.0');
+      expect(resolveConfig({}).extra.appVariant).toBe('development');
 
       process.env.EXPO_PUBLIC_APP_VARIANT = 'preview';
       expect(resolveConfig({}).version).toBe('1.0.0');
-
-      process.env.EXPO_PUBLIC_APP_VARIANT = 'production';
-      expect(resolveConfig({}).version).toBe('1.0.0');
+      expect(resolveConfig({}).extra.appVariant).toBe('preview');
     });
   });
 });

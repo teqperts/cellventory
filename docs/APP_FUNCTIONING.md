@@ -151,21 +151,23 @@ npm test
 
 ### EAS profiles and OTA updates
 
-[`eas.json`](../eas.json) defines two Android release profiles:
+[`eas.json`](../eas.json) defines two internal-distribution Android release profiles:
 
-- `preview` — internal distribution, `preview` update channel (labeled `Beta`), APK, with remote `versionCode` auto-increment.
-- `production` — `production` update channel and automatic version increment.
+- `development` — internal distribution, `development` update channel (labeled `Beta`), APK, with remote `versionCode` auto-increment for day-to-day testing.
+- `preview` — internal distribution, `preview` update channel (labeled `Preview`), APK, with remote `versionCode` auto-increment.
 
 Local convenience scripts are defined in [`package.json`](../package.json):
 
 ```bash
+npm run dev:build
+npm run dev:update -- --message "Describe the update"
 npm run preview:build
 npm run preview:update -- --message "Describe the update"
 ```
 
-Automated releases are configured in [`.github/workflows/preview-release.yml`](../.github/workflows/preview-release.yml) (requires the `EXPO_TOKEN` repository secret in GitHub Actions):
-- Pushing to the `preview` branch runs tests and publishes an OTA update to the `preview` branch/channel.
-- Running **Preview Release** manually via **GitHub Actions → Run workflow** lets you choose `ota`, `build` (EAS internal-distribution APK), or `both`.
+Automated releases are configured in [`.github/workflows/dev-release.yml`](../.github/workflows/dev-release.yml) and [`.github/workflows/preview-release.yml`](../.github/workflows/preview-release.yml) (requires the `EXPO_TOKEN` repository secret in GitHub Actions):
+- Pushing to the `development` branch runs tests and publishes an OTA update to the `development` branch/channel; pushing to `preview` publishes to `preview`.
+- Running **Dev Release** or **Preview Release** manually via **GitHub Actions → Run workflow** lets you choose `ota`, `build` (EAS internal-distribution APK), or `both`.
 
 An OTA update can also be published directly to a channel, for example:
 
