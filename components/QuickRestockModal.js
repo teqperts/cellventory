@@ -15,9 +15,17 @@ import {
 } from 'react-native';
 
 import { borderRadius, colors, shadows } from '../constants/theme';
+import { useShop } from '../context/ShopContext';
 import { restockItem } from '../database/Helper';
 
 export default function QuickRestockModal({ visible, item, onClose, onSuccess }) {
+  let shopContext = {};
+  try {
+    shopContext = useShop() || {};
+  } catch {
+    shopContext = {};
+  }
+  const isOwner = shopContext.isOwner !== false;
   const [addQty, setAddQty] = useState('5');
   const [costPrice, setCostPrice] = useState('');
   const [loading, setLoading] = useState(false);
@@ -135,21 +143,23 @@ export default function QuickRestockModal({ visible, item, onClose, onSuccess })
               />
             </View>
 
-            {/* Updated Purchase / Cost Price */}
-            <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>Purchase / Cost Price per Unit (₹, Optional)</Text>
-              <TextInput
-                style={styles.textInput}
-                value={costPrice}
-                onChangeText={setCostPrice}
-                placeholder="Update cost price if changed"
-                placeholderTextColor={colors.textMuted}
-                keyboardType="decimal-pad"
-              />
-              <Text style={styles.helperText}>
-                Leave as-is to retain existing cost (₹{item.cost_price != null ? item.cost_price : '—'}).
-              </Text>
-            </View>
+            {/* Updated Purchase / Cost Price (Owner Only) */}
+            {isOwner && (
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>Purchase / Cost Price per Unit (₹, Optional)</Text>
+                <TextInput
+                  style={styles.textInput}
+                  value={costPrice}
+                  onChangeText={setCostPrice}
+                  placeholder="Update cost price if changed"
+                  placeholderTextColor={colors.textMuted}
+                  keyboardType="decimal-pad"
+                />
+                <Text style={styles.helperText}>
+                  Leave as-is to retain existing cost (₹{item.cost_price != null ? item.cost_price : '—'}).
+                </Text>
+              </View>
+            )}
           </ScrollView>
 
           {/* Action Footer */}

@@ -1,9 +1,11 @@
 import { Feather, Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import * as Clipboard from 'expo-clipboard';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   FlatList,
+  Linking,
   Modal,
   RefreshControl,
   ScrollView,
@@ -19,6 +21,7 @@ import IMEIScannerModal from '../components/IMEIScannerModal';
 import InventoryItemCard from '../components/InventoryItemCard';
 import ItemModal from '../components/ItemModal';
 import CustomerModal from '../components/CustomerModal';
+import MultiSaleModal from '../components/MultiSaleModal';
 import PaginationFooter from '../components/PaginationFooter';
 import QuickRestockModal from '../components/QuickRestockModal';
 import QuickSaleModal from '../components/QuickSaleModal';
@@ -26,13 +29,13 @@ import SearchBar from '../components/SearchBar';
 import SearchResultsMeta from '../components/SearchResultsMeta';
 import { borderRadius, colors, layout, shadows } from '../constants/theme';
 import { useShop } from '../context/ShopContext';
-import { filterAndSortInventory } from '../utils/inventory';
+import { filterAndSortInventory, getItemLowStockThreshold } from '../utils/inventory';
 import { usePagination } from '../utils/pagination';
 import {
   adjustItemQuantity,
   computeFinancialSummary,
   getAllItems,
-  getItemByIMEI,
+  getItemByUnitIMEI,
 } from '../database/Helper';
 
 const PAGE_SIZE = 10;
@@ -66,7 +69,7 @@ const SORT_OPTIONS = [
 
 export default function InventoryScreen({ route }) {
   const navigation = useNavigation();
-  const { dataVersion } = useShop();
+  const { dataVersion, isOwner, shopName } = useShop();
   const [items, setItems] = useState([]);
   const [summary, setSummary] = useState({
     total_items: 0,
@@ -90,6 +93,7 @@ export default function InventoryScreen({ route }) {
   const [scannerVisible, setScannerVisible] = useState(false);
   const [selectedItemForSale, setSelectedItemForSale] = useState(null);
   const [saleModalVisible, setSaleModalVisible] = useState(false);
+  const [multiSaleVisible, setMultiSaleVisible] = useState(false);
   const [selectedItemForRestock, setSelectedItemForRestock] = useState(null);
   const [restockModalVisible, setRestockModalVisible] = useState(false);
   const [quickEntryVisible, setQuickEntryVisible] = useState(false);
@@ -153,7 +157,9 @@ export default function InventoryScreen({ route }) {
         if (filter === 'All') {
           count = items.length;
         } else if (filter === 'Low Stock') {
-          count = items.filter((item) => item.quantity > 0 && item.quantity < 10).length;
+          count = items.filter(
+            (item) => item.quantity > 0 && item.quantity < getItemLowStockThreshold(item)
+          ).length;
         } else if (filter === 'Out of Stock') {
           count = items.filter((item) => item.quantity <= 0).length;
         } else {
@@ -207,7 +213,7 @@ export default function InventoryScreen({ route }) {
     setScannerVisible(false);
     if (!scannedCode) return;
     try {
-      const matched = await getItemByIMEI(scannedCode);
+      const matched = await getItemByUnitIMEI(scannedCode);
       if (matched) {
         setSearchQuery(scannedCode);
         Alert.alert(
@@ -285,59 +291,136 @@ export default function InventoryScreen({ route }) {
     [handleOpenItemDetails, handleQuickAdjust, handleOpenSaleModal, handleOpenRestockModal, searchQuery]
   );
 
+  const handleExportReorderList = () => {
+    const reorderItems = items.filter(
+      (i) => (Number(i.quantity) || 0) < getItemLowStockThreshold(i)
+    );
+    if (reorderItems.length === 0) {
+      Alert.alert('All Stock Healthy', 'No items are currently below their minimum stock level.');
+      return;
+    }
+
+    const lines = [
+      `📦 *${shopName || 'Cellventory'} — Reorder List*`,
+      `--------------------------------`,
+      ...reorderItems.map((item, idx) => {
+        const threshold = getItemLowStockThreshold(item);
+        const suggested = Math.max(1, threshold - (Number(item.quantity) || 0));
+        const supplier = item.supplier_name ? ` [Supplier: ${item.supplier_name}]` : '';
+        return `${idx + 1}. ${item.name} — In stock: ${item.quantity} (Order ~${suggested}+)${supplier}`;
+      }),
+    ];
+    const message = lines.join('\n');
+
+    Alert.alert(
+      `Reorder List (${reorderItems.length} items)`,
+      'Share or copy your low-stock reorder list for suppliers.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Copy List',
+          onPress: async () => {
+            await Clipboard.setStringAsync(message);
+            Alert.alert('Copied', 'Reorder list copied to clipboard.');
+          },
+        },
+        {
+          text: 'WhatsApp',
+          onPress: () => {
+            Linking.openURL(`whatsapp://send?text=${encodeURIComponent(message)}`).catch(() => {
+              Alert.alert('WhatsApp Unavailable', 'Could not open WhatsApp.');
+            });
+          },
+        },
+      ]
+    );
+  };
+
   const listHeader = useMemo(
     () => (
       <View style={styles.listHeaderWrap}>
-        {/* Collapsible Financial Valuation Summary Card */}
-        <View style={styles.summaryCard}>
-          <TouchableOpacity
-            style={styles.summaryHeader}
-            onPress={() => setSummaryExpanded((prev) => !prev)}
-            activeOpacity={0.8}
-          >
-            <View style={styles.summaryHeaderLeft}>
-              <Feather name="pie-chart" size={14} color={colors.primary} />
-              <Text style={styles.summaryTitle}>Stock Valuation</Text>
-              {!summaryExpanded && (
-                <Text style={styles.summaryCollapsedSubtitle} numberOfLines={1}>
-                  · {summary.total_items} items · ₹{Math.round(summary.total_retail_value).toLocaleString('en-IN')}
-                </Text>
-              )}
-            </View>
-            <Feather
-              name={summaryExpanded ? 'chevron-up' : 'chevron-down'}
-              size={18}
-              color={colors.textMuted}
-            />
-          </TouchableOpacity>
+        {/* Stock Valuation (Owner Only) vs Stock Health (Staff) */}
+        {isOwner ? (
+          <View style={styles.summaryCard}>
+            <TouchableOpacity
+              style={styles.summaryHeader}
+              onPress={() => setSummaryExpanded((prev) => !prev)}
+              activeOpacity={0.8}
+            >
+              <View style={styles.summaryHeaderLeft}>
+                <Feather name="pie-chart" size={14} color={colors.primary} />
+                <Text style={styles.summaryTitle}>Stock Valuation</Text>
+                {!summaryExpanded && (
+                  <Text style={styles.summaryCollapsedSubtitle} numberOfLines={1}>
+                    · {summary.total_items} items · ₹{Math.round(summary.total_retail_value).toLocaleString('en-IN')}
+                  </Text>
+                )}
+              </View>
+              <Feather
+                name={summaryExpanded ? 'chevron-up' : 'chevron-down'}
+                size={18}
+                color={colors.textMuted}
+              />
+            </TouchableOpacity>
 
-          {summaryExpanded && (
-            <View style={styles.summaryContent}>
-              <View style={styles.metricsRow}>
-                <View style={styles.metricItem}>
-                  <Text style={styles.metricLabel}>Invested</Text>
-                  <Text style={styles.metricValue}>
-                    ₹{Math.round(summary.total_cost_value).toLocaleString('en-IN')}
-                  </Text>
+            {summaryExpanded && (
+              <View style={styles.summaryContent}>
+                <View style={styles.metricsRow}>
+                  <View style={styles.metricItem}>
+                    <Text style={styles.metricLabel}>Invested</Text>
+                    <Text style={styles.metricValue}>
+                      ₹{Math.round(summary.total_cost_value).toLocaleString('en-IN')}
+                    </Text>
+                  </View>
+                  <View style={styles.metricDivider} />
+                  <View style={styles.metricItem}>
+                    <Text style={styles.metricLabel}>Retail Value</Text>
+                    <Text style={styles.metricValue}>
+                      ₹{Math.round(summary.total_retail_value).toLocaleString('en-IN')}
+                    </Text>
+                  </View>
+                  <View style={styles.metricDivider} />
+                  <View style={styles.metricItem}>
+                    <Text style={styles.metricLabel}>Est. Profit</Text>
+                    <Text style={[styles.metricValue, { color: colors.inStock }]}>
+                      ₹{Math.round(summary.potential_profit).toLocaleString('en-IN')}
+                    </Text>
+                    <Text style={styles.metricSub}>{summary.margin_percent}% margin</Text>
+                  </View>
                 </View>
-                <View style={styles.metricDivider} />
-                <View style={styles.metricItem}>
-                  <Text style={styles.metricLabel}>Retail Value</Text>
-                  <Text style={styles.metricValue}>
-                    ₹{Math.round(summary.total_retail_value).toLocaleString('en-IN')}
-                  </Text>
-                </View>
-                <View style={styles.metricDivider} />
-                <View style={styles.metricItem}>
-                  <Text style={styles.metricLabel}>Est. Profit</Text>
-                  <Text style={[styles.metricValue, { color: colors.inStock }]}>
-                    ₹{Math.round(summary.potential_profit).toLocaleString('en-IN')}
-                  </Text>
-                  <Text style={styles.metricSub}>{summary.margin_percent}% margin</Text>
+
+                <View style={styles.healthRow}>
+                  <View style={styles.healthPill}>
+                    <Text style={styles.healthPillText}>
+                      📦 {summary.total_units} units ({summary.total_items})
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    style={[styles.healthPill, activeCategory === 'Low Stock' && styles.healthPillLowActive]}
+                    onPress={() => setActiveCategory(activeCategory === 'Low Stock' ? 'All' : 'Low Stock')}
+                  >
+                    <Text style={[styles.healthPillText, { color: colors.lowStock }]}>
+                      ⚠️ {summary.low_stock_count} Low
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.healthPill, activeCategory === 'Out of Stock' && styles.healthPillOutActive]}
+                    onPress={() =>
+                      setActiveCategory(activeCategory === 'Out of Stock' ? 'All' : 'Out of Stock')
+                    }
+                  >
+                    <Text style={[styles.healthPillText, { color: colors.outOfStock }]}>
+                      🔴 {summary.out_of_stock_count} Out
+                    </Text>
+                  </TouchableOpacity>
                 </View>
               </View>
-
-              <View style={styles.healthRow}>
+            )}
+          </View>
+        ) : (
+          <View style={styles.summaryCard}>
+            <View style={styles.summaryContent}>
+              <View style={[styles.healthRow, { borderTopWidth: 0, paddingTop: 0 }]}>
                 <View style={styles.healthPill}>
                   <Text style={styles.healthPillText}>
                     📦 {summary.total_units} units ({summary.total_items})
@@ -363,8 +446,22 @@ export default function InventoryScreen({ route }) {
                 </TouchableOpacity>
               </View>
             </View>
-          )}
-        </View>
+          </View>
+        )}
+
+        {(summary.low_stock_count > 0 || summary.out_of_stock_count > 0) && (
+          <TouchableOpacity
+            style={styles.reorderBannerBtn}
+            onPress={handleExportReorderList}
+            activeOpacity={0.8}
+          >
+            <Feather name="clipboard" size={14} color={colors.primary} style={{ marginRight: 6 }} />
+            <Text style={styles.reorderBannerText}>
+              Generate Supplier Reorder List ({summary.low_stock_count + summary.out_of_stock_count})
+            </Text>
+            <Feather name="chevron-right" size={15} color={colors.primary} />
+          </TouchableOpacity>
+        )}
 
         {/* Category & Status Filter Chips */}
         <FilterChipBar
@@ -439,6 +536,8 @@ export default function InventoryScreen({ route }) {
       </View>
     ),
     [
+      isOwner,
+      items,
       summary,
       summaryExpanded,
       categoryFilterItems,
@@ -490,6 +589,15 @@ export default function InventoryScreen({ route }) {
           scanAccessibilityLabel="Scan Barcode or IMEI"
           containerStyle={{ flex: 1 }}
         />
+
+        <TouchableOpacity
+          style={styles.billTopBtn}
+          onPress={() => setMultiSaleVisible(true)}
+          activeOpacity={0.85}
+          accessibilityLabel="New Multi-Item Bill"
+        >
+          <Feather name="shopping-cart" size={15} color={colors.primary} />
+        </TouchableOpacity>
 
         <TouchableOpacity
           style={styles.addTopBtn}
@@ -610,6 +718,13 @@ export default function InventoryScreen({ route }) {
         onSuccess={loadData}
       />
 
+      {/* Multi-Item Bill Modal */}
+      <MultiSaleModal
+        visible={multiSaleVisible}
+        onClose={() => setMultiSaleVisible(false)}
+        onSuccess={loadData}
+      />
+
       {/* Quick Restock Modal */}
       <QuickRestockModal
         visible={restockModalVisible}
@@ -685,6 +800,33 @@ const styles = StyleSheet.create({
     color: colors.textInverse,
     fontSize: 13,
     fontWeight: '700',
+  },
+  billTopBtn: {
+    height: layout.searchBarHeight,
+    paddingHorizontal: 11,
+    borderRadius: borderRadius.md,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  reorderBannerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: borderRadius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    marginBottom: 10,
+  },
+  reorderBannerText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.primary,
   },
   listContent: {
     paddingHorizontal: layout.screenPaddingH,

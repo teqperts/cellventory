@@ -1,4 +1,5 @@
 import { Feather } from '@expo/vector-icons';
+import { useNavigation } from '@react-navigation/native';
 import * as Clipboard from 'expo-clipboard';
 import { signOut } from 'firebase/auth';
 import { useEffect, useState } from 'react';
@@ -28,6 +29,7 @@ import {
   uploadBackupToCloud,
 } from '../services/BackupService';
 import { getPlanLabel } from '../services/SubscriptionService';
+import MessageTemplatesModal from './MessageTemplatesModal';
 import TeamManagementModal from './TeamManagementModal';
 
 export default function ShopProfileModal() {
@@ -45,11 +47,18 @@ export default function ShopProfileModal() {
     notifyDataRestored,
   } = useShop();
   const { checkingForUpdate, checkForAppUpdates } = useAppUpdate();
+  let navigation = null;
+  try {
+    navigation = useNavigation();
+  } catch {
+    navigation = null;
+  }
   const [backupMeta, setBackupMeta] = useState(null);
   const [backingUp, setBackingUp] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [teamModalOpen, setTeamModalOpen] = useState(false);
+  const [templatesModalOpen, setTemplatesModalOpen] = useState(false);
 
   const closeModal = () => setIsProfileModalOpen(false);
 
@@ -376,20 +385,46 @@ export default function ShopProfileModal() {
                     )}
                   </View>
 
-                  {/* Copy JSON Offline Option */}
-                  <TouchableOpacity
-                    style={styles.copyJsonRow}
-                    onPress={handleCopyOfflineBackup}
-                    activeOpacity={0.7}
-                  >
-                    <Feather name="copy" size={12} color={colors.textSecondary} style={{ marginRight: 5 }} />
-                    <Text style={styles.copyJsonText}>Copy Offline JSON Backup (WhatsApp / Drive)</Text>
-                  </TouchableOpacity>
+                  {/* Copy JSON Offline Option (Owner Only - contains cost/financial snapshot) */}
+                  {isOwner && (
+                    <TouchableOpacity
+                      style={styles.copyJsonRow}
+                      onPress={handleCopyOfflineBackup}
+                      activeOpacity={0.7}
+                    >
+                      <Feather name="copy" size={12} color={colors.textSecondary} style={{ marginRight: 5 }} />
+                      <Text style={styles.copyJsonText}>Copy Offline JSON Backup (WhatsApp / Drive)</Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
 
                 {/* Grouped Account & App Settings Card */}
                 <Text style={styles.sectionLabel}>ACCOUNT & APP</Text>
                 <View style={styles.settingsGroupCard}>
+                  {/* Sales & Profit Reports (Owner Only) */}
+                  {isOwner && navigation && (
+                    <>
+                      <TouchableOpacity
+                        style={styles.settingRow}
+                        onPress={() => {
+                          closeModal();
+                          navigation.navigate('ReportsScreen');
+                        }}
+                        activeOpacity={0.7}
+                      >
+                        <View style={[styles.settingIconBox, styles.updateIconBox]}>
+                          <Feather name="bar-chart-2" size={15} color={colors.primary} />
+                        </View>
+                        <View style={styles.settingTextCol}>
+                          <Text style={styles.settingTitle}>Sales & Profit Reports</Text>
+                          <Text style={styles.settingSub}>Daily cashbook, margins, returns & CSV export</Text>
+                        </View>
+                        <Feather name="chevron-right" size={16} color={colors.textMuted} />
+                      </TouchableOpacity>
+                      <View style={styles.rowDivider} />
+                    </>
+                  )}
+
                   {/* Manage Shop Team (Owner Only) */}
                   {isOwner && (
                     <>
@@ -404,6 +439,22 @@ export default function ShopProfileModal() {
                         <View style={styles.settingTextCol}>
                           <Text style={styles.settingTitle}>Manage Shop Team</Text>
                           <Text style={styles.settingSub}>Add or remove staff by Google email</Text>
+                        </View>
+                        <Feather name="chevron-right" size={16} color={colors.textMuted} />
+                      </TouchableOpacity>
+                      <View style={styles.rowDivider} />
+
+                      <TouchableOpacity
+                        style={styles.settingRow}
+                        onPress={() => setTemplatesModalOpen(true)}
+                        activeOpacity={0.7}
+                      >
+                        <View style={[styles.settingIconBox, styles.updateIconBox]}>
+                          <Feather name="message-square" size={15} color={colors.primary} />
+                        </View>
+                        <View style={styles.settingTextCol}>
+                          <Text style={styles.settingTitle}>WhatsApp Templates</Text>
+                          <Text style={styles.settingSub}>Customize ready, overdue & Khata messages</Text>
                         </View>
                         <Feather name="chevron-right" size={16} color={colors.textMuted} />
                       </TouchableOpacity>
@@ -489,6 +540,10 @@ export default function ShopProfileModal() {
       <TeamManagementModal
         visible={teamModalOpen}
         onClose={() => setTeamModalOpen(false)}
+      />
+      <MessageTemplatesModal
+        visible={templatesModalOpen}
+        onClose={() => setTemplatesModalOpen(false)}
       />
     </Modal>
   );

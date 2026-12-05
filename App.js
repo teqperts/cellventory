@@ -19,6 +19,7 @@ import EnquiriesWrapped from './screens/wrapped/EnquiriesWrapped';
 import ItemDetailsScreen from './screens/ItemDetailsScreen';
 import KeyAccessScreen from './screens/KeyAccessScreen';
 import RegistrationStatusScreen from './screens/RegistrationStatusScreen';
+import ReportsScreen from './screens/ReportsScreen';
 import {
   clearVerifiedSession,
   DEFAULT_SESSION_CHECK_INTERVAL_MS,
@@ -36,7 +37,7 @@ import {
   resolveUserShopAccess,
 } from './services/ShopMembershipService';
 import { acceptShopInviteWithBackup } from './services/ShopSwitchService';
-import { startShopSync, stopShopSync, syncNow } from './services/SyncService';
+import { startShopSync, stopShopSync, syncForegroundIfDue, syncNow } from './services/SyncService';
 
 const Stack = createNativeStackNavigator();
 const FOREGROUND_REFRESH_COOLDOWN_MS = 24 * 60 * 60 * 1000; // 24 hours
@@ -334,6 +335,9 @@ export default function App() {
   useEffect(() => {
     const appStateSubscription = AppState.addEventListener('change', (nextState) => {
       if (nextState !== 'active' || !auth.currentUser) return;
+      if (user) {
+        syncForegroundIfDue().catch(() => {});
+      }
       const elapsed = Date.now() - lastForegroundRefreshAtRef.current;
       if (user && elapsed < FOREGROUND_REFRESH_COOLDOWN_MS) {
         return;
@@ -397,6 +401,7 @@ export default function App() {
           <Stack.Screen name="CustomerDetailsScreen" component={CustomerDetailsScreen} />
           <Stack.Screen name="CustomerDetails" component={CustomerDetailsScreen} />
           <Stack.Screen name="EnquiriesScreen" component={EnquiriesWrapped} />
+          <Stack.Screen name="ReportsScreen" component={ReportsScreen} />
         </Stack.Navigator>
       </NavigationContainer>
     );

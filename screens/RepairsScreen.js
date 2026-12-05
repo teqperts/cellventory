@@ -15,6 +15,7 @@ import {
   View,
 } from 'react-native';
 
+import CollectPaymentModal from '../components/CollectPaymentModal';
 import CustomerModal from '../components/CustomerModal';
 import EmptyState from '../components/EmptyState';
 import FilterChipBar from '../components/FilterChipBar';
@@ -77,6 +78,7 @@ export default function RepairsScreen() {
   const [scannerVisible, setScannerVisible] = useState(false);
   const [quickEntryVisible, setQuickEntryVisible] = useState(false);
   const [sortPickerVisible, setSortPickerVisible] = useState(false);
+  const [deliveryRepair, setDeliveryRepair] = useState(null);
 
   const loadData = useCallback(async () => {
     try {
@@ -183,51 +185,7 @@ export default function RepairsScreen() {
   };
 
   const handleDeliver = (repair) => {
-    const label = repair.device_model || 'this device';
-    const balance = repair.balanceDue || 0;
-
-    if (balance > 0) {
-      Alert.alert(
-        'Collect Remaining Balance',
-        `Remaining balance for ${label} is ${formatINR(balance)}. Confirm handover and payment collection?`,
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Deliver & Collect',
-            onPress: async () => {
-              try {
-                await updateRepairStatus(repair.id, 'Delivered');
-                await loadData();
-              } catch (err) {
-                console.error('Failed to mark repair delivered:', err);
-                Alert.alert('Error', 'Failed to update repair status.');
-              }
-            },
-          },
-        ]
-      );
-      return;
-    }
-
-    Alert.alert(
-      'Confirm Delivery',
-      `Mark ${label} as Delivered?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Mark Delivered',
-          onPress: async () => {
-            try {
-              await updateRepairStatus(repair.id, 'Delivered');
-              await loadData();
-            } catch (err) {
-              console.error('Failed to mark repair delivered:', err);
-              Alert.alert('Error', 'Failed to update repair status.');
-            }
-          },
-        },
-      ]
-    );
+    setDeliveryRepair(repair);
   };
 
   const handleCall = (phone) => {
@@ -481,6 +439,19 @@ export default function RepairsScreen() {
         onClose={() => setQuickEntryVisible(false)}
         onSuccess={() => {
           setQuickEntryVisible(false);
+          loadData();
+        }}
+      />
+
+      <CollectPaymentModal
+        visible={Boolean(deliveryRepair)}
+        mode="delivery"
+        repair={deliveryRepair}
+        customer={deliveryRepair?.customer || null}
+        defaultAmount={deliveryRepair?.balanceDue || 0}
+        onClose={() => setDeliveryRepair(null)}
+        onSuccess={() => {
+          setDeliveryRepair(null);
           loadData();
         }}
       />

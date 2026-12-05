@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 
+import CollectPaymentModal from '../components/CollectPaymentModal';
 import IMEIScannerModal from '../components/IMEIScannerModal';
 import CustomerModal from '../components/CustomerModal';
 import ItemModal from '../components/ItemModal';
@@ -30,6 +31,7 @@ import {
   updateRepairStatus,
 } from '../database/Helper';
 import { formatINR } from '../utils/customers';
+import { getMessageTemplates, renderMessageTemplate } from '../utils/messageTemplates';
 import { usePagination } from '../utils/pagination';
 import {
   clearRecentSearches,
@@ -63,6 +65,7 @@ export default function HomeScreen() {
   const [quickEntryAction, setQuickEntryAction] = useState('Enquiry');
   const [quickEntryImei, setQuickEntryImei] = useState('');
   const [addItemVisible, setAddItemVisible] = useState(false);
+  const [deliveryRepair, setDeliveryRepair] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
 
   const {
@@ -205,17 +208,21 @@ export default function HomeScreen() {
     return digits.length === 10 ? '91' + digits : digits;
   };
 
-  const handleWhatsAppReady = (customer) => {
+  const handleWhatsAppReady = async (customer) => {
     const waNum = getWhatsAppNumber(customer.phone);
     if (!waNum) {
       Alert.alert('No Phone', 'No contact phone number recorded.');
       return;
     }
     const storeName = shopName || 'our shop';
+    const templates = await getMessageTemplates();
     const msg = encodeURIComponent(
-      `Hello ${customer.name}, your ${
-        customer.device_model || 'device'
-      } is ready for pickup at ${storeName}! Please visit our shop to collect it.`
+      renderMessageTemplate(templates.ready, {
+        customer: customer.name || 'Customer',
+        device: customer.device_model || 'device',
+        shop: storeName,
+        amount: '',
+      })
     );
     Linking.openURL(`https://wa.me/${waNum}?text=${msg}`).catch(() => {
       Alert.alert('Unable to open WhatsApp', 'Please ensure WhatsApp is installed.');
@@ -241,17 +248,21 @@ export default function HomeScreen() {
     });
   };
 
-  const handleWhatsAppOverdue = (customer) => {
+  const handleWhatsAppOverdue = async (customer) => {
     const waNum = getWhatsAppNumber(customer.phone);
     if (!waNum) {
       Alert.alert('No Phone', 'No contact phone number recorded.');
       return;
     }
     const storeName = shopName || 'our shop';
+    const templates = await getMessageTemplates();
     const msg = encodeURIComponent(
-      `Hello ${customer.name}, this is ${storeName} updating you regarding your ${
-        customer.device_model || 'device'
-      }. Our technician is currently working on it and will notify you as soon as it is ready.`
+      renderMessageTemplate(templates.overdue, {
+        customer: customer.name || 'Customer',
+        device: customer.device_model || 'device',
+        shop: storeName,
+        amount: '',
+      })
     );
     Linking.openURL(`https://wa.me/${waNum}?text=${msg}`).catch(() => {
       Alert.alert('Unable to open WhatsApp', 'Please ensure WhatsApp is installed.');
@@ -403,33 +414,7 @@ export default function HomeScreen() {
   };
 
   const handleDeliverToday = (delivery) => {
-    const label = delivery.device_model || 'this device';
-    const balance = Math.max(
-      0,
-      (Number(delivery.estimated_cost) || 0) - (Number(delivery.advance_paid) || 0)
-    );
-    const title = balance > 0 ? 'Collect Remaining Balance' : 'Confirm Delivery';
-    const message =
-      balance > 0
-        ? `Remaining balance for ${label} is ${formatINR(balance)}. Confirm handover and payment collection?`
-        : `Mark ${label} as Delivered?`;
-    const confirmLabel = balance > 0 ? 'Deliver & Collect' : 'Mark Delivered';
-
-    Alert.alert(title, message, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: confirmLabel,
-        onPress: async () => {
-          try {
-            await updateRepairStatus(delivery.id, 'Delivered');
-            await loadDashboardData();
-          } catch (err) {
-            console.error('Failed to mark repair delivered:', err);
-            Alert.alert('Error', 'Failed to update repair status.');
-          }
-        },
-      },
-    ]);
+    setDeliveryRepair(delivery);
   };
 
   const hasNextActions =
@@ -894,6 +879,27 @@ export default function HomeScreen() {
         mode="create"
         onClose={() => setAddItemVisible(false)}
         onSuccess={() => loadDashboardData()}
+      />
+
+      <CollectPaymentModal
+        visible={Boolean(deliveryRepair)}
+        mode="delivery"
+        repair={deliveryRepair}
+        customer={{
+          id: deliveryRepair?.customer_id,
+          name: deliveryRepair?.name || deliveryRepair?.customer_name,
+          phone: deliveryRepair?.phone || deliveryRepair?.customer_phone,
+        }}
+        defaultAmount={Math.max(
+          0,
+          (Number(deliveryRepair?.estimated_cost) || 0) -
+            (Number(deliveryRepair?.advance_paid) || 0)
+        )}
+        onClose={() => setDeliveryRepair(null)}
+        onSuccess={() => {
+          setDeliveryRepair(null);
+          loadDashboardData();
+        }}
       />
     </View>
   );

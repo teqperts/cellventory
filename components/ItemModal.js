@@ -19,6 +19,7 @@ import FormPicker from './FormPicker';
 import FormSection from './FormSection';
 import IMEIScannerModal from './IMEIScannerModal';
 import { borderRadius, colors, shadows } from '../constants/theme';
+import { useShop } from '../context/ShopContext';
 import { addItem, updateItem } from '../database/Helper';
 
 const INITIAL_FORM = {
@@ -30,6 +31,10 @@ const INITIAL_FORM = {
   quantity: '',
   cost_price: '',
   selling_price: '',
+  min_stock: '10',
+  supplier_name: '',
+  supplier_phone: '',
+  unit_imeis_text: '',
   notes: '',
   imei: '',
 };
@@ -68,6 +73,13 @@ export default function ItemModal({
 }) {
   const insets = useSafeAreaInsets();
   const isEditMode = mode === 'edit' && Boolean(initialItem);
+  let shopContext = {};
+  try {
+    shopContext = useShop() || {};
+  } catch {
+    shopContext = {};
+  }
+  const isOwner = shopContext.isOwner !== false;
 
   const [form, setForm] = useState(INITIAL_FORM);
   const [loading, setLoading] = useState(false);
@@ -82,6 +94,9 @@ export default function ItemModal({
         quantity: initialItem.quantity != null ? String(initialItem.quantity) : '',
         cost_price: initialItem.cost_price != null ? String(initialItem.cost_price) : '',
         selling_price: initialItem.selling_price != null ? String(initialItem.selling_price) : '',
+        min_stock: initialItem.min_stock != null ? String(initialItem.min_stock) : '10',
+        supplier_name: initialItem.supplier_name || '',
+        supplier_phone: initialItem.supplier_phone || '',
       });
     } else if (initialValues) {
       setForm({
@@ -114,14 +129,22 @@ export default function ItemModal({
 
     setLoading(true);
     try {
+      const parsedUnitImeis = String(form.unit_imeis_text || '')
+        .split(/[\n,]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const payload = {
+        ...form,
+        unit_imeis: parsedUnitImeis,
+      };
       if (isEditMode) {
-        const updated = await updateItem(form.id, form);
-        onSuccess?.(updated || form);
+        const updated = await updateItem(form.id, payload);
+        onSuccess?.(updated || payload);
         Alert.alert('✅ Updated', 'Item was updated successfully.', [
           { text: 'OK', onPress: onClose },
         ]);
       } else {
-        await addItem(form);
+        await addItem(payload);
         onSuccess?.();
         if (addAnother) {
           setForm((prev) => ({
@@ -217,13 +240,24 @@ export default function ItemModal({
           onChange={(val) => handleChange('quantity', val)}
           keyboard="numeric"
         />
-        <Text style={styles.inputLabel}>Cost Price (₹, Optional)</Text>
+        <Text style={styles.inputLabel}>Low-Stock Alert Level (Min Stock)</Text>
         <FormInput
-          placeholder="Enter cost price"
-          value={form.cost_price}
-          onChange={(val) => handleChange('cost_price', val)}
-          keyboard="decimal-pad"
+          placeholder="e.g. 10 (or 2 for phones)"
+          value={form.min_stock}
+          onChange={(val) => handleChange('min_stock', val)}
+          keyboard="numeric"
         />
+        {isOwner && (
+          <>
+            <Text style={styles.inputLabel}>Cost Price (₹, Optional)</Text>
+            <FormInput
+              placeholder="Enter cost price"
+              value={form.cost_price}
+              onChange={(val) => handleChange('cost_price', val)}
+              keyboard="decimal-pad"
+            />
+          </>
+        )}
         <Text style={styles.inputLabel}>Selling Price (₹, Optional)</Text>
         <FormInput
           placeholder="Enter selling price"
@@ -231,7 +265,7 @@ export default function ItemModal({
           onChange={(val) => handleChange('selling_price', val)}
           keyboard="decimal-pad"
         />
-        {marginInfo && (
+        {isOwner && marginInfo && (
           <View style={[styles.marginPill, marginInfo.isLoss && styles.marginPillLoss]}>
             <Feather
               name={marginInfo.isLoss ? 'trending-down' : 'trending-up'}
@@ -245,8 +279,32 @@ export default function ItemModal({
         )}
       </FormSection>
 
-      <FormSection title="3. Notes (Optional)">
-        <Text style={styles.inputLabel}>Supplier / Storage / Other Notes</Text>
+      <FormSection title="3. Supplier, Unit IMEIs & Notes (Optional)">
+        <Text style={styles.inputLabel}>Supplier / Vendor Name</Text>
+        <FormInput
+          placeholder="e.g. Metro Spare Parts"
+          value={form.supplier_name}
+          onChange={(val) => handleChange('supplier_name', val)}
+        />
+        <Text style={styles.inputLabel}>Supplier Phone / WhatsApp</Text>
+        <FormInput
+          placeholder="e.g. 9876543210"
+          value={form.supplier_phone}
+          onChange={(val) => handleChange('supplier_phone', val)}
+          keyboard="phone-pad"
+        />
+        {!isEditMode && form.category === 'Mobile' && (
+          <>
+            <Text style={styles.inputLabel}>Individual Unit IMEIs (comma or line separated)</Text>
+            <FormInput
+              placeholder="Optional: paste multiple 15-digit IMEIs for stocked units"
+              value={form.unit_imeis_text}
+              onChange={(val) => handleChange('unit_imeis_text', val)}
+              multiline
+            />
+          </>
+        )}
+        <Text style={styles.inputLabel}>Storage / Buy-in / Other Notes</Text>
         <FormInput
           placeholder="Add any useful notes"
           value={form.notes}

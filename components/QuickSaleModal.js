@@ -36,7 +36,14 @@ export function validateQuickSaleCustomer(paymentMode, customerName, customerPho
 }
 
 export default function QuickSaleModal({ visible, item, onClose, onSuccess }) {
-  const { shopName } = useShop();
+  let shopContext = {};
+  try {
+    shopContext = useShop() || {};
+  } catch {
+    shopContext = {};
+  }
+  const shopName = shopContext.shopName || 'Cellventory Mobile Store';
+  const isOwner = shopContext.isOwner !== false;
   const insets = useSafeAreaInsets();
   const bottomSafePad = Math.max((insets?.bottom || 0) + 12, Platform.OS === 'android' ? 56 : 24);
   const [quantity, setQuantity] = useState('1');
@@ -207,11 +214,15 @@ export default function QuickSaleModal({ visible, item, onClose, onSuccess }) {
                 <Text style={styles.infoLabel}>In Stock</Text>
                 <Text style={styles.infoValue}>{currentStock} units</Text>
               </View>
-              <View style={styles.infoDivider} />
-              <View style={styles.infoCol}>
-                <Text style={styles.infoLabel}>Cost Price</Text>
-                <Text style={styles.infoValue}>₹{item.cost_price != null ? item.cost_price : '—'}</Text>
-              </View>
+              {isOwner && (
+                <>
+                  <View style={styles.infoDivider} />
+                  <View style={styles.infoCol}>
+                    <Text style={styles.infoLabel}>Cost Price</Text>
+                    <Text style={styles.infoValue}>₹{item.cost_price != null ? item.cost_price : '—'}</Text>
+                  </View>
+                </>
+              )}
               <View style={styles.infoDivider} />
               <View style={styles.infoCol}>
                 <Text style={styles.infoLabel}>Standard MRP</Text>

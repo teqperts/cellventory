@@ -1,5 +1,13 @@
 import { evaluateFieldMatches, parseSearchQuery } from './universalSearch';
 
+export function getItemLowStockThreshold(item) {
+  const parsed = Number(item?.min_stock);
+  if (Number.isFinite(parsed) && parsed > 0) {
+    return Math.floor(parsed);
+  }
+  return 10;
+}
+
 function getInventorySearchFields(item) {
   return [
     { label: 'Item Name', key: 'name', value: item.name, isPrimary: true },
@@ -36,7 +44,8 @@ export function filterAndSortInventory(
   const matchedEntries = [];
 
   for (const item of items) {
-    if (category === 'Low Stock' && (item.quantity <= 0 || item.quantity >= 10)) {
+    const threshold = getItemLowStockThreshold(item);
+    if (category === 'Low Stock' && (item.quantity <= 0 || item.quantity >= threshold)) {
       continue;
     }
     if (category === 'Out of Stock' && item.quantity > 0) {
@@ -64,7 +73,7 @@ export function filterAndSortInventory(
     let evalResult = evaluateFieldMatches(item, getInventorySearchFields(item), parsed);
 
     if (!evalResult.matched && parsed.statusIntent) {
-      if (parsed.statusIntent === 'low_stock' && item.quantity > 0 && item.quantity < 10) {
+      if (parsed.statusIntent === 'low_stock' && item.quantity > 0 && item.quantity < threshold) {
         evalResult = { matched: true, matchScore: 75, matchReason: 'Low Stock' };
       } else if (parsed.statusIntent === 'out_of_stock' && Number(item.quantity) === 0) {
         evalResult = { matched: true, matchScore: 75, matchReason: 'Out of Stock' };

@@ -18,12 +18,15 @@ import {
   getRecordForSync,
   getSyncMeta,
   markSyncOutboxDone,
+  setLocalMutationListener,
   setSyncMeta,
   SYNC_TABLES_ORDER,
 } from '../database/Helper';
 
 const FIRESTORE_BATCH_WRITE_LIMIT = 400;
 const CURSOR_OVERLAP_MS = 5 * 60 * 1000;
+const MUTATION_DEBOUNCE_MS = 4000;
+const FOREGROUND_PULL_THROTTLE_MS = 60 * 1000;
 export const AUTO_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24 hours
 export const LAST_AUTO_SYNC_AT_KEY = 'last_auto_sync_at';
 
@@ -34,6 +37,8 @@ let statusCallback = null;
 let remoteUpdateCallback = null;
 let currentSyncStatus = 'idle';
 let lastSyncedAt = null;
+let mutationDebounceTimer = null;
+let lastForegroundPullAtMs = 0;
 
 function emitStatus(status, error = null) {
   currentSyncStatus = status;
@@ -262,6 +267,19 @@ export async function startShopSync({ shopId, onRemoteUpdate, onStatusChange } =
   activeShopId = shopId;
   emitStatus('syncing');
 
+  if (typeof setLocalMutationListener === 'function') {
+    setLocalMutationListener(() => {
+      if (!activeShopId) return;
+      if (mutationDebounceTimer) clearTimeout(mutationDebounceTimer);
+      mutationDebounceTimer = setTimeout(() => {
+        mutationDebounceTimer = null;
+        if (activeShopId) {
+          flushSyncOutbox(activeShopId).catch(() => {});
+        }
+      }, MUTATION_DEBOUNCE_MS);
+    });
+  }
+
   try {
     const previousShopId = await getSyncMeta('synced_shop_id');
     const shopChanged = Boolean(previousShopId && previousShopId !== shopId);
@@ -300,6 +318,29 @@ export async function startShopSync({ shopId, onRemoteUpdate, onStatusChange } =
 export function stopShopSync() {
   activeShopId = null;
   currentSyncStatus = 'idle';
+  if (mutationDebounceTimer) {
+    clearTimeout(mutationDebounceTimer);
+    mutationDebounceTimer = null;
+  }
+  if (typeof setLocalMutationListener === 'function') {
+    setLocalMutationListener(null);
+  }
+}
+
+export async function syncForegroundIfDue(minIntervalMs = FOREGROUND_PULL_THROTTLE_MS) {
+  if (!activeShopId) return { skipped: true };
+  const now = Date.now();
+  if (now - lastForegroundPullAtMs < minIntervalMs) {
+    return { skipped: true };
+  }
+  lastForegroundPullAtMs = now;
+  const flushResult = await flushSyncOutbox(activeShopId);
+  const pullResult = await pullRemoteChanges(activeShopId);
+  return {
+    flushed: flushResult?.flushed || 0,
+    applied: pullResult?.applied || 0,
+    error: flushResult?.error || pullResult?.error,
+  };
 }
 
 export async function syncNow() {

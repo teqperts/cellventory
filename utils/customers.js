@@ -70,7 +70,8 @@ export function buildUnifiedCustomers(
   repairs = [],
   sales = [],
   openEnquiries = [],
-  todayStr = new Date().toISOString().split('T')[0]
+  todayStr = new Date().toISOString().split('T')[0],
+  customerPayments = []
 ) {
   const repairsByCust = {};
   (repairs || []).forEach((r) => {
@@ -91,7 +92,7 @@ export function buildUnifiedCustomers(
   const salesByCust = {};
   const salesByPhone = {};
   (sales || []).forEach((s) => {
-    if (!s) return;
+    if (!s || String(s.status || '').toLowerCase() === 'returned') return;
     if (s.customer_id != null) {
       const key = String(s.customer_id);
       if (!salesByCust[key]) salesByCust[key] = [];
@@ -105,6 +106,13 @@ export function buildUnifiedCustomers(
     }
   });
 
+  const nonRepairPaymentsByCust = {};
+  (customerPayments || []).forEach((p) => {
+    if (!p || !p.customer_id || p.repair_id != null) return;
+    const key = String(p.customer_id);
+    nonRepairPaymentsByCust[key] = (nonRepairPaymentsByCust[key] || 0) + (parseFloat(p.amount) || 0);
+  });
+
   return (customers || []).map((c) => {
     const custKey = c.id != null ? String(c.id) : '';
     const custRepairs = repairsByCust[custKey] || [];
@@ -115,9 +123,17 @@ export function buildUnifiedCustomers(
       ...(custPhone.length >= 6 ? salesByPhone[custPhone] || [] : []),
     ];
     const totalSpent = custSales.reduce(
-      (sum, s) => sum + (parseFloat(s.sold_price) || 0),
+      (sum, s) => sum + (parseFloat(s.sold_price) || 0) * (parseInt(s.quantity, 10) || 1),
       0
     );
+    const khataSalesTotal = custSales
+      .filter((s) => s.payment_mode === 'Khata')
+      .reduce(
+        (sum, s) => sum + (parseFloat(s.sold_price) || 0) * (parseInt(s.quantity, 10) || 1),
+        0
+      );
+    const nonRepairPaid = nonRepairPaymentsByCust[custKey] || 0;
+    const khataSalesDue = Math.max(0, khataSalesTotal - nonRepairPaid);
 
     const matchedOpenEnquiries = matchCustomerOpenEnquiries(openEnquiries, c);
     const hasLegacyInquiry =
@@ -146,9 +162,10 @@ export function buildUnifiedCustomers(
     custRepairs.forEach((r) => {
       const isDelivered = r.status === 'Delivered';
       const isReady = r.status === 'Ready for Delivery';
+      const isKhataRepair = isDelivered && r.payment_mode === 'Khata';
       const est = parseFloat(r.estimated_cost) || 0;
       const rawAdv = parseFloat(r.advance_paid) || 0;
-      const adv = isDelivered ? Math.max(est, rawAdv) : rawAdv;
+      const adv = isDelivered && !isKhataRepair ? Math.max(est, rawAdv) : rawAdv;
       totalEst += est;
       totalAdv += adv;
 
@@ -161,7 +178,8 @@ export function buildUnifiedCustomers(
       }
     });
 
-    const balanceDue = Math.max(0, totalEst - totalAdv);
+    const repairBalanceDue = Math.max(0, totalEst - totalAdv);
+    const balanceDue = repairBalanceDue + khataSalesDue;
     const primaryRepair = activeRepairs[0] || custRepairs[0] || null;
     const primaryEnquiry = matchedOpenEnquiries[0] || null;
 
@@ -375,11 +393,12 @@ export function filterCustomers(unifiedCustomers = [], { search = '', filter = '
  * Builds a unified chronological payment & billing history from a customer's
  * repairs (advances, delivery settlements, pending balances) and purchases (sales).
  */
-export function buildCustomerPaymentHistory(repairs = [], sales = []) {
+export function buildCustomerPaymentHistory(repairs = [], sales = [], customerPayments = []) {
   const entries = [];
   let totalRepairBilled = 0;
   let totalRepairPaid = 0;
   let totalPurchasesSpend = 0;
+  let khataSalesTotal = 0;
 
   (repairs || []).forEach((r) => {
     if (!r) return;
@@ -395,8 +414,9 @@ export function buildCustomerPaymentHistory(repairs = [], sales = []) {
     const est = parseFloat(r.estimated_cost) || 0;
     const rawAdv = parseFloat(r.advance_paid) || 0;
     const isDelivered = r.status === 'Delivered';
-    const paidAmount = isDelivered ? Math.max(est, rawAdv) : rawAdv;
-    const dueAmount = isDelivered ? 0 : Math.max(0, est - rawAdv);
+    const isKhataDelivery = isDelivered && r.payment_mode === 'Khata';
+    const paidAmount = isDelivered && !isKhataDelivery ? Math.max(est, rawAdv) : rawAdv;
+    const dueAmount = isDelivered && !isKhataDelivery ? 0 : Math.max(0, est - rawAdv);
 
     totalRepairBilled += est;
     totalRepairPaid += paidAmount;
@@ -409,16 +429,28 @@ export function buildCustomerPaymentHistory(repairs = [], sales = []) {
       ? r.updated_at || r.created_at || r.delivery_date || ''
       : r.created_at || r.updated_at || r.delivery_date || '';
 
-    if (isDelivered && paidAmount > 0) {
+    if (isDelivered && !isKhataDelivery && paidAmount > 0) {
       entries.push({
         id: `repair-pay-${r.id}`,
         type: 'repair_settlement',
         title: deviceLabel,
-        subtitle: `${tokenLabel} · Settled on Delivery`,
+        subtitle: `${tokenLabel} · Settled on Delivery${r.payment_mode ? ` (${r.payment_mode})` : ''}`,
         amount: paidAmount,
         dueAmount: 0,
         status: 'Paid',
         tone: 'success',
+        date: dateStr,
+      });
+    } else if (isKhataDelivery && dueAmount > 0) {
+      entries.push({
+        id: `repair-khata-${r.id}`,
+        type: 'repair_due',
+        title: deviceLabel,
+        subtitle: `${tokenLabel} · Delivered on Khata`,
+        amount: dueAmount,
+        dueAmount,
+        status: 'Khata Due',
+        tone: 'danger',
         date: dateStr,
       });
     } else if (rawAdv > 0) {
@@ -452,35 +484,66 @@ export function buildCustomerPaymentHistory(repairs = [], sales = []) {
   });
 
   (sales || []).forEach((s) => {
-    if (!s) return;
-    const price = parseFloat(s.sold_price) || 0;
+    if (!s || String(s.status || '').toLowerCase() === 'returned') return;
+    const qty = parseInt(s.quantity, 10) || 1;
+    const price = (parseFloat(s.sold_price) || 0) * qty;
     totalPurchasesSpend += price;
     const mode = s.payment_mode || 'Cash';
+    const isKhata = mode === 'Khata';
+    if (isKhata) {
+      khataSalesTotal += price;
+    }
     entries.push({
       id: `sale-pay-${s.id}`,
       type: 'purchase',
       title: s.item_name || 'Purchase',
-      subtitle: `Qty ${s.quantity || 1} · ${mode}`,
+      subtitle: `Qty ${qty} · ${mode}`,
       amount: price,
-      dueAmount: 0,
+      dueAmount: isKhata ? price : 0,
       paymentMode: mode,
-      status: 'Paid',
-      tone: 'success',
+      status: isKhata ? 'Khata Due' : 'Paid',
+      tone: isKhata ? 'danger' : 'success',
       date: s.created_at || '',
+    });
+  });
+
+  let generalKhataPaid = 0;
+  (customerPayments || []).forEach((p) => {
+    if (!p) return;
+    const amt = parseFloat(p.amount) || 0;
+    if (amt <= 0) return;
+    if (p.repair_id == null) {
+      generalKhataPaid += amt;
+    }
+    entries.push({
+      id: `cust-pay-${p.id}`,
+      type: 'khata_settlement',
+      title: p.repair_id ? 'Repair Payment Received' : 'Khata Payment Received',
+      subtitle: [p.payment_mode || 'Cash', p.notes].filter(Boolean).join(' · '),
+      amount: amt,
+      dueAmount: 0,
+      paymentMode: p.payment_mode || 'Cash',
+      status: 'Received',
+      tone: 'success',
+      date: p.created_at || '',
     });
   });
 
   entries.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
 
   const totalRepairDue = Math.max(0, totalRepairBilled - totalRepairPaid);
+  const khataSalesDue = Math.max(0, khataSalesTotal - generalKhataPaid);
+  const totalBalanceDue = totalRepairDue + khataSalesDue;
   const totalBilled = totalRepairBilled + totalPurchasesSpend;
-  const totalPaid = totalRepairPaid + totalPurchasesSpend;
+  const totalPaid = totalRepairPaid + (totalPurchasesSpend - khataSalesDue);
 
   return {
     entries,
     totalRepairBilled,
     totalRepairPaid,
     totalRepairDue,
+    khataSalesDue,
+    totalBalanceDue,
     totalPurchasesSpend,
     totalBilled,
     totalPaid,

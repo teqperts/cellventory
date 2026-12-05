@@ -1,6 +1,6 @@
 // components/AddDeviceModal.js
-import { Feather, FontAwesome5 } from '@expo/vector-icons';
-import { useRef, useState } from 'react';
+import { Feather } from '@expo/vector-icons';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -18,10 +18,39 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import IMEIScannerModal from './IMEIScannerModal';
 import { borderRadius, colors, shadows } from '../constants/theme';
-import { addRepair, formatTokenNumber } from '../database/Helper';
-import { cleanIMEI, formatIMEI, validateIMEI } from '../utils/imei';
+import { useShop } from '../context/ShopContext';
+import { addRepair, formatTokenNumber, updateRepair } from '../database/Helper';
+import { listShopMembers } from '../services/ShopMembershipService';
+import { cleanIMEI, validateIMEI } from '../utils/imei';
 
-export default function AddDeviceModal({ visible, onClose, customer, onSuccess }) {
+const CONDITION_CHECKS = [
+  { key: 'screen_cracked', label: 'Screen Cracked' },
+  { key: 'frame_dented', label: 'Frame / Back Dented' },
+  { key: 'liquid_damage', label: 'Liquid Indicator' },
+  { key: 'camera_ok', label: 'Camera Tested OK' },
+  { key: 'touch_ok', label: 'Touch Tested OK' },
+  { key: 'charging_ok', label: 'Charging Tested OK' },
+];
+
+const WARRANTY_PRESETS = [0, 15, 30, 90];
+
+export default function AddDeviceModal({
+  visible,
+  onClose,
+  customer,
+  onSuccess,
+  mode = 'create',
+  initialRepair = null,
+}) {
+  const isEditMode = mode === 'edit' && Boolean(initialRepair);
+  let shopContext = {};
+  try {
+    shopContext = useShop() || {};
+  } catch {
+    shopContext = {};
+  }
+  const shopId = shopContext.shopId || null;
+
   const insets = useSafeAreaInsets();
   const bottomSafePad = Math.max((insets?.bottom || 0) + 12, Platform.OS === 'android' ? 56 : 24);
   const scrollRef = useRef(null);
@@ -40,12 +69,76 @@ export default function AddDeviceModal({ visible, onClose, customer, onSuccess }
   const [passcodeDisabled, setPasscodeDisabled] = useState(false);
   const [simReturned, setSimReturned] = useState(true);
   const [sdReturned, setSdReturned] = useState(false);
+  const [assignedTo, setAssignedTo] = useState('');
+  const [warrantyDays, setWarrantyDays] = useState(0);
+  const [conditionFlags, setConditionFlags] = useState({});
+  const [teamMembers, setTeamMembers] = useState([]);
   const [loading, setLoading] = useState(false);
   const [scannerVisible, setScannerVisible] = useState(false);
+
+  useEffect(() => {
+    if (!visible) return;
+    if (isEditMode && initialRepair) {
+      setDeviceModel(initialRepair.device_model || '');
+      setImei(cleanIMEI(initialRepair.imei || ''));
+      setIssue(initialRepair.issue || initialRepair.notes || '');
+      setDeliveryDate(initialRepair.delivery_date || '');
+      setEstimatedCost(
+        initialRepair.estimated_cost != null && Number(initialRepair.estimated_cost) > 0
+          ? String(initialRepair.estimated_cost)
+          : ''
+      );
+      setAdvancePaid(
+        initialRepair.advance_paid != null && Number(initialRepair.advance_paid) > 0
+          ? String(initialRepair.advance_paid)
+          : ''
+      );
+      setPasscode(initialRepair.passcode || '');
+      setPasscodeDisabled(Boolean(initialRepair.passcode_disabled));
+      setSimReturned(
+        initialRepair.sim_returned !== undefined ? Boolean(initialRepair.sim_returned) : true
+      );
+      setSdReturned(Boolean(initialRepair.sd_returned));
+      setAssignedTo(initialRepair.assigned_to || '');
+      setWarrantyDays(Number(initialRepair.warranty_days) || 0);
+      try {
+        setConditionFlags(
+          initialRepair.intake_checklist ? JSON.parse(initialRepair.intake_checklist) : {}
+        );
+      } catch {
+        setConditionFlags({});
+      }
+    } else {
+      setDeviceModel('');
+      setImei('');
+      setIssue('');
+      setDeliveryDate('');
+      setEstimatedCost('');
+      setAdvancePaid('');
+      setPasscode('');
+      setPasscodeDisabled(false);
+      setSimReturned(true);
+      setSdReturned(false);
+      setAssignedTo('');
+      setWarrantyDays(0);
+      setConditionFlags({});
+    }
+  }, [visible, isEditMode, initialRepair]);
+
+  useEffect(() => {
+    if (!visible || !shopId) return;
+    listShopMembers(shopId)
+      .then((list) => setTeamMembers((list || []).filter((m) => m.status === 'active')))
+      .catch(() => {});
+  }, [visible, shopId]);
 
   const parsedCost = parseFloat(estimatedCost) || 0;
   const parsedAdvance = parseFloat(advancePaid) || 0;
   const balanceDue = Math.max(0, parsedCost - parsedAdvance);
+
+  const toggleConditionFlag = (key) => {
+    setConditionFlags((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   const setRelativeDelivery = (daysOffset) => {
     const d = new Date();
@@ -64,40 +157,54 @@ export default function AddDeviceModal({ visible, onClose, customer, onSuccess }
 
     try {
       setLoading(true);
-      const createdRep = await addRepair({
-        customer_id: customer.id,
-        device_model: deviceModel.trim(),
-        imei: imei.trim(),
-        issue: issue.trim(),
-        delivery_date: deliveryDate.trim(),
-        estimated_cost: parsedCost,
-        advance_paid: parsedAdvance,
-        passcode: passcodeDisabled ? '' : passcode.trim(),
-        passcode_disabled: passcodeDisabled ? 1 : 0,
-        sim_returned: simReturned ? 1 : 0,
-        sd_returned: sdReturned ? 1 : 0,
-      });
+      const serializedChecklist = JSON.stringify(conditionFlags);
+      if (isEditMode) {
+        await updateRepair(initialRepair.id, {
+          ...initialRepair,
+          device_model: deviceModel.trim(),
+          imei: imei.trim(),
+          issue: issue.trim(),
+          notes: issue.trim(),
+          delivery_date: deliveryDate.trim(),
+          estimated_cost: parsedCost,
+          advance_paid: parsedAdvance,
+          passcode: passcodeDisabled ? '' : passcode.trim(),
+          passcode_disabled: passcodeDisabled ? 1 : 0,
+          sim_returned: simReturned ? 1 : 0,
+          sd_returned: sdReturned ? 1 : 0,
+          assigned_to: assignedTo.trim(),
+          warranty_days: warrantyDays,
+          intake_checklist: serializedChecklist,
+        });
+        if (onSuccess) onSuccess();
+        onClose();
+        Alert.alert('✅ Repair Updated', `Changes saved for ${deviceModel}.`);
+      } else {
+        const createdRep = await addRepair({
+          customer_id: customer.id,
+          device_model: deviceModel.trim(),
+          imei: imei.trim(),
+          issue: issue.trim(),
+          delivery_date: deliveryDate.trim(),
+          estimated_cost: parsedCost,
+          advance_paid: parsedAdvance,
+          passcode: passcodeDisabled ? '' : passcode.trim(),
+          passcode_disabled: passcodeDisabled ? 1 : 0,
+          sim_returned: simReturned ? 1 : 0,
+          sd_returned: sdReturned ? 1 : 0,
+          assigned_to: assignedTo.trim(),
+          warranty_days: warrantyDays,
+          intake_checklist: serializedChecklist,
+        });
 
-      const tokenStr = formatTokenNumber(createdRep?.id);
-
-      // Reset fields
-      setDeviceModel('');
-      setImei('');
-      setIssue('');
-      setDeliveryDate('');
-      setEstimatedCost('');
-      setAdvancePaid('');
-      setPasscode('');
-      setPasscodeDisabled(false);
-      setSimReturned(true);
-      setSdReturned(false);
-
-      if (onSuccess) onSuccess();
-      onClose();
-      Alert.alert('✅ Device Added', `New repair for ${deviceModel} registered (Token #${tokenStr}).`);
+        const tokenStr = formatTokenNumber(createdRep?.id);
+        if (onSuccess) onSuccess();
+        onClose();
+        Alert.alert('✅ Device Added', `New repair for ${deviceModel} registered (Token #${tokenStr}).`);
+      }
     } catch (err) {
-      console.error('Failed to add device repair:', err);
-      Alert.alert('Error', err.message || 'Failed to add device repair.');
+      console.error('Failed to save device repair:', err);
+      Alert.alert('Error', err.message || 'Failed to save device repair.');
     } finally {
       setLoading(false);
     }
@@ -121,9 +228,11 @@ export default function AddDeviceModal({ visible, onClose, customer, onSuccess }
           {/* Header */}
           <View style={styles.sheetHeader}>
             <View>
-              <Text style={styles.sheetTitle}>+ Add Device to Repair</Text>
+              <Text style={styles.sheetTitle}>
+                {isEditMode ? 'Edit Repair Job' : '+ Add Device to Repair'}
+              </Text>
               <Text style={styles.sheetSubtitle}>
-                Client: {customer?.name} ({customer?.phone})
+                Client: {customer?.name || initialRepair?.customer_name || 'Customer'} ({customer?.phone || initialRepair?.customer_phone || 'No phone'})
               </Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
@@ -265,6 +374,79 @@ export default function AddDeviceModal({ visible, onClose, customer, onSuccess }
                   Memory / SD Card Returned to Customer
                 </Text>
               </TouchableOpacity>
+
+              <Text style={[styles.inputLabel, { marginTop: 10 }]}>Device Condition Checks</Text>
+              <View style={styles.conditionChipsWrap}>
+                {CONDITION_CHECKS.map((item) => {
+                  const active = Boolean(conditionFlags[item.key]);
+                  return (
+                    <TouchableOpacity
+                      key={item.key}
+                      style={[styles.conditionChip, active && styles.conditionChipActive]}
+                      onPress={() => toggleConditionFlag(item.key)}
+                      activeOpacity={0.75}
+                    >
+                      <Text style={[styles.conditionChipText, active && styles.conditionChipTextActive]}>
+                        {active ? '✓ ' : ''}{item.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+
+            {/* Technician & Warranty */}
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Assigned Technician (Optional)</Text>
+              {teamMembers.length > 0 && (
+                <View style={styles.dateChipsRow}>
+                  {teamMembers.map((member) => {
+                    const label = member.displayName || member.email;
+                    const active = assignedTo === label;
+                    return (
+                      <TouchableOpacity
+                        key={member.uid || member.email}
+                        style={[styles.dateChip, active && styles.warrantyChipActive]}
+                        onPress={() => setAssignedTo(active ? '' : label)}
+                      >
+                        <Text style={[styles.dateChipText, active && styles.warrantyChipTextActive]}>
+                          {label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              )}
+              <View style={styles.inputWrap}>
+                <Feather name="user-check" size={16} color={colors.primary} style={{ marginRight: 8 }} />
+                <TextInput
+                  style={styles.input}
+                  placeholder="Technician name"
+                  placeholderTextColor={colors.textMuted}
+                  value={assignedTo}
+                  onChangeText={setAssignedTo}
+                />
+              </View>
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Repair Warranty</Text>
+              <View style={styles.dateChipsRow}>
+                {WARRANTY_PRESETS.map((days) => {
+                  const active = warrantyDays === days;
+                  return (
+                    <TouchableOpacity
+                      key={days}
+                      style={[styles.dateChip, active && styles.warrantyChipActive]}
+                      onPress={() => setWarrantyDays(days)}
+                    >
+                      <Text style={[styles.dateChipText, active && styles.warrantyChipTextActive]}>
+                        {days === 0 ? 'No Warranty' : `${days} Days`}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
             </View>
 
             {/* Delivery Date */}
@@ -352,7 +534,9 @@ export default function AddDeviceModal({ visible, onClose, customer, onSuccess }
               ) : (
                 <View style={styles.saveBtnRow}>
                   <Feather name="check" size={16} color={colors.textInverse} style={{ marginRight: 6 }} />
-                  <Text style={styles.saveBtnText}>Save Device Repair</Text>
+                  <Text style={styles.saveBtnText}>
+                    {isEditMode ? 'Save Repair Changes' : 'Save Device Repair'}
+                  </Text>
                 </View>
               )}
             </TouchableOpacity>
@@ -510,6 +694,39 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
     color: colors.textSecondary,
+  },
+  conditionChipsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  conditionChip: {
+    backgroundColor: colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: borderRadius.full,
+  },
+  conditionChipActive: {
+    backgroundColor: colors.surfaceElevated,
+    borderColor: colors.primary,
+  },
+  conditionChipText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  conditionChipTextActive: {
+    color: colors.primary,
+    fontWeight: '700',
+  },
+  warrantyChipActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  warrantyChipTextActive: {
+    color: colors.textInverse,
   },
   financialsRow: {
     flexDirection: 'row',

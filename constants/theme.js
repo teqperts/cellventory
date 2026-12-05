@@ -5,6 +5,7 @@ export const colors = {
   primary: '#E2E8F0',       // Brushed Silver (primary CTAs, active highlights)
   primaryLight: '#F8FAFC',
   primaryDark: '#CBD5E1',
+  primaryTint: 'rgba(226, 232, 240, 0.12)', // Translucent highlight for selected cards & pills
   accent: '#94A3B8',        // Steel Slate accent
   teqperts: '#CBD5E1',
   teqpertsLight: 'rgba(226, 232, 240, 0.10)',

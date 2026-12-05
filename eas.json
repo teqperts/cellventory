@@ -5,16 +5,15 @@
   },
   "build": {
     "development": {
+      "developmentClient": true,
       "distribution": "internal",
-      "channel": "development",
       "autoIncrement": true,
       "env": {
         "EXPO_PUBLIC_APP_VARIANT": "development",
         "EXPO_PUBLIC_APP_VERSION": "1.0.0"
       },
       "android": {
-        "buildType": "apk",
-        "gradleCommand": ":app:assembleRelease -PreactNativeArchitectures=arm64-v8a"
+        "buildType": "apk"
       }
     },
     "preview": {

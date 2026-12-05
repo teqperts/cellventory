@@ -86,7 +86,7 @@ describe('BackupService', () => {
       expect(snapshot.version).toBe('1.0.0');
       expect(snapshot.shop_uid).toBe('user_test_123');
       expect(snapshot.shop_email).toBe('owner@cellventory.com');
-      expect(snapshot.stats).toEqual({
+      expect(snapshot.stats).toMatchObject({
         items_count: 1,
         customers_count: 1,
         devices_count: 1,
@@ -281,7 +281,13 @@ describe('BackupService', () => {
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
         .mockResolvedValueOnce([{ id: 1, name: 'Test Item' }])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([])

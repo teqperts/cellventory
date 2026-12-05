@@ -4,6 +4,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useCallback, useState } from 'react';
 import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
+import IMEIScannerModal from '../components/IMEIScannerModal';
 import ItemModal from '../components/ItemModal';
 import QuickRestockModal from '../components/QuickRestockModal';
 import QuickSaleModal from '../components/QuickSaleModal';
@@ -11,13 +12,17 @@ import ScreenWrapper from '../components/ScreenWrapper';
 import { borderRadius, colors, shadows } from '../constants/theme';
 import { useShop } from '../context/ShopContext';
 import {
+  addItemUnits,
   adjustItemQuantity,
   deleteItem,
+  deleteItemUnit,
   getItemById,
+  getItemUnits,
   getSalesByItemId,
   getStockMovementsByItemId,
 } from '../database/Helper';
 import { formatIMEI } from '../utils/imei';
+import { getItemLowStockThreshold } from '../utils/inventory';
 
 const MOVEMENT_PAGE_SIZE = 20;
 
@@ -33,14 +38,16 @@ export default function ItemDetailsScreen({ route }) {
   const initialItem = route.params?.item;
   const [item, setItem] = useState(initialItem);
   const [sales, setSales] = useState([]);
+  const [itemUnits, setItemUnits] = useState([]);
   const [stockMovements, setStockMovements] = useState([]);
   const [hasMoreMovements, setHasMoreMovements] = useState(false);
   const [loadingMoreMovements, setLoadingMoreMovements] = useState(false);
   const [saleModalVisible, setSaleModalVisible] = useState(false);
   const [restockModalVisible, setRestockModalVisible] = useState(false);
   const [editModalVisible, setEditModalVisible] = useState(false);
+  const [unitScannerVisible, setUnitScannerVisible] = useState(false);
   const navigation = useNavigation();
-  const { dataVersion } = useShop();
+  const { dataVersion, isOwner } = useShop();
 
   const loadItemSales = useCallback(async (itemId) => {
     if (!itemId) return;
@@ -81,6 +88,7 @@ export default function ItemDetailsScreen({ route }) {
       if (updated) setItem(updated);
       loadItemSales(itemId);
       loadItemMovements(itemId);
+      getItemUnits(itemId).then((units) => setItemUnits(units || [])).catch(() => {});
     } catch (err) {
       console.error('Failed to reload item:', err);
     }
@@ -109,7 +117,8 @@ export default function ItemDetailsScreen({ route }) {
   };
 
   const isOutOfStock = item.quantity === 0;
-  const isLowStock = item.quantity > 0 && item.quantity < 10;
+  const threshold = getItemLowStockThreshold(item);
+  const isLowStock = item.quantity > 0 && item.quantity < threshold;
 
   const formatDate = (dateStr) => (dateStr ? dateStr.split('T')[0] : '—');
 
@@ -291,10 +300,12 @@ export default function ItemDetailsScreen({ route }) {
           </View>
         ) : null}
 
-        <View style={styles.specRow}>
-          <Text style={styles.specLabel}>Cost Price</Text>
-          <Text style={styles.specValue}>₹{item.cost_price != null ? item.cost_price : '—'}</Text>
-        </View>
+        {isOwner && (
+          <View style={styles.specRow}>
+            <Text style={styles.specLabel}>Cost Price</Text>
+            <Text style={styles.specValue}>₹{item.cost_price != null ? item.cost_price : '—'}</Text>
+          </View>
+        )}
 
         <View style={styles.specRow}>
           <Text style={styles.specLabel}>Selling Price</Text>
@@ -303,11 +314,25 @@ export default function ItemDetailsScreen({ route }) {
           </Text>
         </View>
 
-        {profitMargin ? (
+        {isOwner && profitMargin ? (
           <View style={styles.specRow}>
             <Text style={styles.specLabel}>Estimated Margin</Text>
             <Text style={[styles.specValue, { color: colors.accent, fontWeight: '700' }]}>
               {profitMargin}%
+            </Text>
+          </View>
+        ) : null}
+
+        <View style={styles.specRow}>
+          <Text style={styles.specLabel}>Min Stock Alert</Text>
+          <Text style={styles.specValue}>{threshold} unit(s)</Text>
+        </View>
+
+        {item.supplier_name ? (
+          <View style={styles.specRow}>
+            <Text style={styles.specLabel}>Supplier</Text>
+            <Text style={styles.specValue}>
+              {item.supplier_name}{item.supplier_phone ? ` (${item.supplier_phone})` : ''}
             </Text>
           </View>
         ) : null}
@@ -325,12 +350,55 @@ export default function ItemDetailsScreen({ route }) {
         ) : null}
       </View>
 
+      {/* Serialized Unit IMEIs Card */}
+      {(itemUnits.length > 0 || item.category === 'Mobile') && (
+        <View style={styles.detailCard}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+            <Text style={styles.sectionTitle}>
+              Tracked Unit IMEIs ({itemUnits.filter((u) => u.status === 'in_stock').length} in stock)
+            </Text>
+            <TouchableOpacity
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+              onPress={() => setUnitScannerVisible(true)}
+            >
+              <Feather name="plus-circle" size={14} color={colors.primary} />
+              <Text style={{ fontSize: 12, fontWeight: '700', color: colors.primary }}>Scan Unit</Text>
+            </TouchableOpacity>
+          </View>
+          {itemUnits.length === 0 ? (
+            <Text style={styles.noSalesText}>No individual unit IMEIs tracked yet.</Text>
+          ) : (
+            itemUnits.map((unit) => (
+              <View key={`iu-${unit.id}`} style={styles.saleItemRow}>
+                <View>
+                  <Text style={styles.saleItemDate}>{formatIMEI(unit.imei)}</Text>
+                  <Text style={styles.saleItemCustomer}>
+                    {unit.status === 'sold' ? 'Sold' : 'In Stock'}
+                    {unit.purchase_source ? ` · ${unit.purchase_source}` : ''}
+                  </Text>
+                </View>
+                {isOwner && unit.status !== 'sold' && (
+                  <TouchableOpacity
+                    onPress={async () => {
+                      await deleteItemUnit(unit.id);
+                      refreshCurrentItem(item.id);
+                    }}
+                  >
+                    <Feather name="trash-2" size={14} color={colors.outOfStock} />
+                  </TouchableOpacity>
+                )}
+              </View>
+            ))
+          )}
+        </View>
+      )}
+
       {/* Stock Activity Card */}
       <View style={styles.detailCard}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
           <Text style={styles.sectionTitle}>Stock Activity</Text>
           <Text style={styles.salesMetricText}>
-            {totalUnitsSold} sold (₹{Math.round(totalRevenue).toLocaleString()})
+            {isOwner ? `${totalUnitsSold} sold (₹${Math.round(totalRevenue).toLocaleString()})` : `${totalUnitsSold} sold`}
           </Text>
         </View>
 
@@ -389,14 +457,16 @@ export default function ItemDetailsScreen({ route }) {
         <Text style={styles.editBtnText}>Edit Item Details</Text>
       </TouchableOpacity>
 
-      <TouchableOpacity
-        style={styles.deleteBtn}
-        onPress={handleDelete}
-        activeOpacity={0.8}
-      >
-        <Feather name="trash-2" size={16} color={colors.outOfStock} style={{ marginRight: 8 }} />
-        <Text style={styles.deleteBtnText}>Delete Item</Text>
-      </TouchableOpacity>
+      {isOwner && (
+        <TouchableOpacity
+          style={styles.deleteBtn}
+          onPress={handleDelete}
+          activeOpacity={0.8}
+        >
+          <Feather name="trash-2" size={16} color={colors.outOfStock} style={{ marginRight: 8 }} />
+          <Text style={styles.deleteBtnText}>Delete Item</Text>
+        </TouchableOpacity>
+      )}
 
       {/* Modals */}
       <QuickSaleModal
@@ -426,6 +496,17 @@ export default function ItemDetailsScreen({ route }) {
         onClose={() => setEditModalVisible(false)}
         onSuccess={(updated) => {
           if (updated) setItem(updated);
+          refreshCurrentItem(item.id);
+        }}
+      />
+
+      <IMEIScannerModal
+        visible={unitScannerVisible}
+        onClose={() => setUnitScannerVisible(false)}
+        onScanned={async (code) => {
+          setUnitScannerVisible(false);
+          if (!code) return;
+          await addItemUnits(item.id, [code], item.supplier_name || '');
           refreshCurrentItem(item.id);
         }}
       />

@@ -24,6 +24,7 @@ import SearchResultsMeta from '../components/SearchResultsMeta';
 import { borderRadius, colors, layout, shadows } from '../constants/theme';
 import { useShop } from '../context/ShopContext';
 import {
+  getAllCustomerPayments,
   getAllCustomers,
   getAllRepairs,
   getAllSales,
@@ -70,18 +71,21 @@ export default function CustomersScreen() {
   const loadData = useCallback(async () => {
     try {
       setLoading(true);
-      const [allCusts, allReps, allSales, openEnquiries] = await Promise.all([
+      const [allCusts, allReps, allSales, openEnquiries, allPayments] = await Promise.all([
         getAllCustomers(),
         getAllRepairs(),
         getAllSales(500),
         getOpenEnquiries(),
+        getAllCustomerPayments(),
       ]);
 
       const unified = buildUnifiedCustomers(
         allCusts || [],
         allReps || [],
         allSales || [],
-        openEnquiries || []
+        openEnquiries || [],
+        new Date().toISOString().split('T')[0],
+        allPayments || []
       );
       setCustomers(unified);
     } catch (err) {

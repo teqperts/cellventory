@@ -61,13 +61,13 @@ These are access checks, not a way to synchronize business records between devic
 
 | Area | How it is used |
 |---|---|
-| **Home** | Provides the shop overview and entry points into daily work. |
-| **Inventory** | Create and edit items, search and filter stock, inspect item details, and make quantity adjustments. Stock-changing operations also record inventory movements so the change has a local history. |
-| **Jobs** | Manage repair work separately from the customer/contact profile: record repair details and follow its status through the repair workflow. |
-| **Customers** | Maintain customer/contact details and view associated history. Call and WhatsApp shortcuts use the customer's saved phone number. |
-| **Enquiries** | Keep unconverted prospects separate from active customer work. An enquiry can be converted into a repair or used to record a purchase. |
-| **Sales / purchases** | Record a sale against inventory. Recording a purchase updates the sale, stock movement, and enquiry conversion together in the local database transaction. |
-| **Backups and updates** | The shop profile/settings modal includes manual cloud backup, restore, an offline JSON copy, and a manual app-update check. |
+| **Home** | Provides the shop overview, universal search, deliveries due today, next actions, and quick entry points. |
+| **Inventory** | Create and edit items (with per-item `min_stock` thresholds, suppliers, and serialized unit IMEIs), filter stock, generate supplier reorder lists, run single or multi-item bills, and inspect stock movements. |
+| **Jobs (Repairs)** | Manage repair work with intake condition checklists, technician assignment, warranty days, linked spare parts (`repair_parts`), delivery payment mode (`Cash`/`UPI`/`Card`/`Khata`), and WhatsApp job sheets. |
+| **Customers** | Maintain customer profiles, registered devices, Khata & Billing balances (repairs + Khata sales minus settlements), and 1-tap Call/WhatsApp/Khata reminder shortcuts. |
+| **Enquiries** | Track unconverted prospects with follow-up dates, edit quotes, mark closed/lost with reason, or convert into a repair or purchase. |
+| **Sales & Reports (Owner Only)** | Accessible from **Store & Settings** for shop owners only: daily/weekly/monthly revenue, gross profit, payment mode breakdown, sale returns/voids, and CSV export. Staff cannot view cost prices, margins, stock valuation, or reports. |
+| **Backups, Sync & Templates** | Live debounced team sync across shop devices, manual/daily cloud backup & restore (owner-only restore/JSON export), customizable WhatsApp templates, and manual app-update check. |
 
 Enquiries are stored alongside customer records but remain classified as enquiries until converted. Repair records, customer records, sales, stock items, and stock movements are separate SQLite records with relationships where needed.
 
@@ -77,10 +77,15 @@ Enquiries are stored alongside customer records but remain classified as enquiri
 
 [`database/Helper.js`](../database/Helper.js) owns the SQLite schema, migrations, data access, and transaction logic. The main tables are:
 
-- `items` — products, parts, and current stock quantities.
-- `customers` — customer/contact information and enquiry conversion state.
-- `repairs` — repair-job details and progress.
-- `sales` — recorded sales and purchase activity.
+- `items` — products, parts, current stock quantities, per-item `min_stock` thresholds, and supplier metadata.
+- `item_units` — individual tracked IMEIs for serialized stock units (`in_stock` / `sold`).
+- `customers` — customer/contact information.
+- `devices` — registered customer devices linked by IMEI.
+- `enquiries` — prospect enquiries, follow-up dates, and conversion/closure state.
+- `repairs` — repair-job details, intake checklists, technician assignment, warranty days, and progress.
+- `repair_parts` — spare parts consumed from inventory per repair job.
+- `sales` — recorded single and multi-item sales (`bill_id`, `status`).
+- `customer_payments` — Khata settlements and repair payment collections.
 - `inventory_movements` — stock changes and their sources.
 
 The app reads and writes operational business data locally. It does not continuously synchronize these tables to Firestore, and changing devices does not automatically transfer the working database.

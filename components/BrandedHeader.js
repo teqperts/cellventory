@@ -9,9 +9,15 @@ import { borderRadius, colors, shadows } from '../constants/theme';
 import { useShop } from '../context/ShopContext';
 
 export default function BrandedHeader({ showSignOut = false }) {
-  const { shopName, setIsProfileModalOpen } = useShop();
+  const { shopName, syncStatus, setIsProfileModalOpen } = useShop();
   const appInfo = getAppUpdateInfo();
   const isPreview = appInfo.stage === 'Preview';
+  const syncDotColor =
+    syncStatus === 'syncing'
+      ? colors.lowStock
+      : syncStatus === 'offline' || syncStatus === 'error'
+        ? colors.outOfStock
+        : colors.inStock;
 
   const handleSignOut = () => {
     Alert.alert(
@@ -57,6 +63,10 @@ export default function BrandedHeader({ showSignOut = false }) {
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             accessibilityLabel="Store Profile, Settings & Sign Out"
           >
+            <View
+              style={[styles.syncDot, { backgroundColor: syncDotColor }]}
+              accessibilityLabel={`Sync status: ${syncStatus || 'idle'}`}
+            />
             <Feather name="shopping-bag" size={13} color={colors.primary} style={{ marginRight: 5 }} />
             <Text style={styles.shopPillText} numberOfLines={1} ellipsizeMode="tail">
               {shopName}
@@ -148,6 +158,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     maxWidth: 164,
+  },
+  syncDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    marginRight: 6,
   },
   shopPillCompact: {
     maxWidth: 124,

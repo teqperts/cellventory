@@ -80,6 +80,21 @@ export async function createDatabaseSnapshot() {
     db.getAllAsync('SELECT * FROM inventory_movements ORDER BY id ASC'),
   ]);
 
+  const safeOptionalAll = async (sql) => {
+    try {
+      const rows = await db.getAllAsync(sql);
+      return Array.isArray(rows) ? rows : [];
+    } catch (e) {
+      return [];
+    }
+  };
+
+  const [customerPayments, repairParts, itemUnits] = await Promise.all([
+    safeOptionalAll('SELECT * FROM customer_payments ORDER BY id ASC'),
+    safeOptionalAll('SELECT * FROM repair_parts ORDER BY id ASC'),
+    safeOptionalAll('SELECT * FROM item_units ORDER BY id ASC'),
+  ]);
+
   const timestamp = new Date().toISOString();
   const currentUser = auth.currentUser;
 
@@ -96,6 +111,9 @@ export async function createDatabaseSnapshot() {
       repairs,
       sales,
       inventory_movements: inventoryMovements,
+      customer_payments: customerPayments,
+      repair_parts: repairParts,
+      item_units: itemUnits,
     },
     stats: {
       items_count: items.length,
@@ -105,6 +123,9 @@ export async function createDatabaseSnapshot() {
       repairs_count: repairs.length,
       sales_count: sales.length,
       inventory_movements_count: inventoryMovements.length,
+      customer_payments_count: customerPayments.length,
+      repair_parts_count: repairParts.length,
+      item_units_count: itemUnits.length,
     },
   };
 }
@@ -371,8 +392,18 @@ export async function restoreDatabaseSnapshot(snapshot) {
       throw new Error(`Invalid snapshot data: ${tableName} must be an array.`);
     }
   }
-  const { items, customers, devices, enquiries, repairs, sales, inventory_movements: inventoryMovements } =
-    snapshot.data;
+  const {
+    items,
+    customers,
+    devices,
+    enquiries,
+    repairs,
+    sales,
+    inventory_movements: inventoryMovements,
+    customer_payments: customerPayments = [],
+    repair_parts: repairParts = [],
+    item_units: itemUnits = [],
+  } = snapshot.data;
   const db = await getDatabase();
   for (const repair of repairs) {
     if (repair.customer_id === undefined || repair.customer_id === null) {
@@ -383,6 +414,9 @@ export async function restoreDatabaseSnapshot(snapshot) {
 
   // Perform restore inside transaction
   await db.withTransactionAsync(async () => {
+    await db.runAsync('DELETE FROM item_units;').catch(() => {});
+    await db.runAsync('DELETE FROM repair_parts;').catch(() => {});
+    await db.runAsync('DELETE FROM customer_payments;').catch(() => {});
     await db.runAsync('DELETE FROM inventory_movements;');
     await db.runAsync('DELETE FROM sales;');
     await db.runAsync('DELETE FROM repairs;');
@@ -626,6 +660,89 @@ export async function restoreDatabaseSnapshot(snapshot) {
             -(Number(sale.quantity) || 0),
             sale.id ?? null,
             sale.created_at ?? restoredAt,
+          ]
+        );
+      }
+    }
+
+    // 7. Customer Payments (optional in older backups)
+    if (Array.isArray(customerPayments) && customerPayments.length > 0) {
+      await db.runAsync('DELETE FROM sqlite_sequence WHERE name="customer_payments";').catch(() => {});
+      for (const pay of customerPayments) {
+        await db.runAsync(
+          `INSERT INTO customer_payments (
+            id, customer_id, repair_id, sale_id, amount, payment_mode, notes, created_at,
+            sync_id, created_on, created_by, updated_on, updated_by
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          [
+            pay.id ?? null,
+            pay.customer_id,
+            pay.repair_id ?? null,
+            pay.sale_id ?? null,
+            pay.amount ?? 0,
+            pay.payment_mode ?? 'Cash',
+            pay.notes ?? '',
+            pay.created_at ?? restoredAt,
+            pay.sync_id ?? null,
+            pay.created_on ?? pay.created_at ?? restoredAt,
+            pay.created_by ?? 'restore',
+            pay.updated_on ?? pay.created_at ?? restoredAt,
+            pay.updated_by ?? 'restore',
+          ]
+        );
+      }
+    }
+
+    // 8. Repair Parts (optional in older backups)
+    if (Array.isArray(repairParts) && repairParts.length > 0) {
+      await db.runAsync('DELETE FROM sqlite_sequence WHERE name="repair_parts";').catch(() => {});
+      for (const rp of repairParts) {
+        await db.runAsync(
+          `INSERT INTO repair_parts (
+            id, repair_id, item_id, item_name, quantity, unit_cost, unit_price, created_at,
+            sync_id, created_on, created_by, updated_on, updated_by
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          [
+            rp.id ?? null,
+            rp.repair_id,
+            rp.item_id ?? null,
+            rp.item_name ?? 'Part',
+            rp.quantity ?? 1,
+            rp.unit_cost ?? 0,
+            rp.unit_price ?? 0,
+            rp.created_at ?? restoredAt,
+            rp.sync_id ?? null,
+            rp.created_on ?? rp.created_at ?? restoredAt,
+            rp.created_by ?? 'restore',
+            rp.updated_on ?? rp.created_at ?? restoredAt,
+            rp.updated_by ?? 'restore',
+          ]
+        );
+      }
+    }
+
+    // 9. Item Units (optional in older backups)
+    if (Array.isArray(itemUnits) && itemUnits.length > 0) {
+      await db.runAsync('DELETE FROM sqlite_sequence WHERE name="item_units";').catch(() => {});
+      for (const iu of itemUnits) {
+        await db.runAsync(
+          `INSERT INTO item_units (
+            id, item_id, imei, status, purchase_source, sale_id, created_at,
+            sync_id, created_on, created_by, updated_on, updated_by
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          [
+            iu.id ?? null,
+            iu.item_id,
+            iu.imei ?? '',
+            iu.status ?? 'in_stock',
+            iu.purchase_source ?? '',
+            iu.sale_id ?? null,
+            iu.created_at ?? restoredAt,
+            iu.sync_id ?? null,
+            iu.created_on ?? iu.created_at ?? restoredAt,
+            iu.created_by ?? 'restore',
+            iu.updated_on ?? iu.created_at ?? restoredAt,
+            iu.updated_by ?? 'restore',
           ]
         );
       }

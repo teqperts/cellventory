@@ -3,10 +3,12 @@ import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 import { borderRadius, colors, shadows } from '../constants/theme';
+import { getItemLowStockThreshold } from '../utils/inventory';
 
 function InventoryItemCard({ item, onPress, onAdjustQty, onSell, onRestock, matchReason }) {
   const isOutOfStock = item.quantity === 0;
-  const isLowStock = item.quantity > 0 && item.quantity < 10;
+  const threshold = getItemLowStockThreshold(item);
+  const isLowStock = item.quantity > 0 && item.quantity < threshold;
 
   const accentColor = isOutOfStock
     ? colors.outOfStock

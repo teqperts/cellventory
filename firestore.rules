@@ -259,7 +259,10 @@ service cloud.firestore {
             'enquiries',
             'repairs',
             'sales',
-            'inventory_movements'
+            'inventory_movements',
+            'customer_payments',
+            'repair_parts',
+            'item_units'
           ]
           && hasActiveMembership(shopId)
           && hasActiveSubscriptionData(getShopData(shopId));

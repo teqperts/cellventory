@@ -2,6 +2,7 @@
 import * as SQLite from 'expo-sqlite';
 
 import { isUnconvertedEnquiry } from '../utils/enquiries';
+import { getItemLowStockThreshold } from '../utils/inventory';
 import { parseSearchQuery, scoreAndRankResults } from '../utils/universalSearch';
 
 let cachedDb = null;
@@ -240,9 +241,82 @@ export async function getDatabase() {
       key TEXT PRIMARY KEY,
       value TEXT
     );
+
+    CREATE TABLE IF NOT EXISTS customer_payments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+      repair_id INTEGER REFERENCES repairs(id) ON DELETE SET NULL,
+      sale_id INTEGER REFERENCES sales(id) ON DELETE SET NULL,
+      amount REAL NOT NULL DEFAULT 0,
+      payment_mode TEXT DEFAULT 'Cash',
+      notes TEXT,
+      created_at TEXT,
+      sync_id TEXT,
+      created_on TEXT,
+      created_by TEXT,
+      updated_on TEXT,
+      updated_by TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_customer_payments_customer_id ON customer_payments(customer_id);
+    CREATE INDEX IF NOT EXISTS idx_customer_payments_repair_id ON customer_payments(repair_id);
+
+    CREATE TABLE IF NOT EXISTS repair_parts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      repair_id INTEGER NOT NULL REFERENCES repairs(id) ON DELETE CASCADE,
+      item_id INTEGER REFERENCES items(id) ON DELETE SET NULL,
+      item_name TEXT NOT NULL,
+      quantity INTEGER NOT NULL DEFAULT 1,
+      unit_cost REAL DEFAULT 0,
+      unit_price REAL DEFAULT 0,
+      created_at TEXT,
+      sync_id TEXT,
+      created_on TEXT,
+      created_by TEXT,
+      updated_on TEXT,
+      updated_by TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_repair_parts_repair_id ON repair_parts(repair_id);
+    CREATE INDEX IF NOT EXISTS idx_repair_parts_item_id ON repair_parts(item_id);
+
+    CREATE TABLE IF NOT EXISTS item_units (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+      imei TEXT NOT NULL,
+      status TEXT DEFAULT 'in_stock',
+      purchase_source TEXT,
+      sale_id INTEGER REFERENCES sales(id) ON DELETE SET NULL,
+      created_at TEXT,
+      sync_id TEXT,
+      created_on TEXT,
+      created_by TEXT,
+      updated_on TEXT,
+      updated_by TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_item_units_item_id ON item_units(item_id);
+    CREATE INDEX IF NOT EXISTS idx_item_units_imei ON item_units(imei);
   `);
 
-  // Ensure unique sync_id indexes exist on all 7 tables
+  const columnMigrations = [
+    'ALTER TABLE items ADD COLUMN min_stock INTEGER DEFAULT 10;',
+    "ALTER TABLE items ADD COLUMN supplier_name TEXT DEFAULT '';",
+    "ALTER TABLE items ADD COLUMN supplier_phone TEXT DEFAULT '';",
+    "ALTER TABLE enquiries ADD COLUMN follow_up_date TEXT DEFAULT '';",
+    "ALTER TABLE enquiries ADD COLUMN closed_reason TEXT DEFAULT '';",
+    "ALTER TABLE repairs ADD COLUMN assigned_to TEXT DEFAULT '';",
+    "ALTER TABLE repairs ADD COLUMN intake_checklist TEXT DEFAULT '';",
+    'ALTER TABLE repairs ADD COLUMN warranty_days INTEGER DEFAULT 0;',
+    "ALTER TABLE repairs ADD COLUMN payment_mode TEXT DEFAULT 'Cash';",
+    "ALTER TABLE sales ADD COLUMN bill_id TEXT DEFAULT '';",
+    "ALTER TABLE sales ADD COLUMN status TEXT DEFAULT 'Completed';",
+    'ALTER TABLE sales ADD COLUMN returned_at TEXT;',
+  ];
+  for (const sql of columnMigrations) {
+    try {
+      await db.execAsync(sql);
+    } catch (e) {}
+  }
+
+  // Ensure unique sync_id indexes exist on all synced tables
   for (const tableName of [
     'items',
     'customers',
@@ -251,6 +325,9 @@ export async function getDatabase() {
     'repairs',
     'sales',
     'inventory_movements',
+    'customer_payments',
+    'repair_parts',
+    'item_units',
   ]) {
     try {
       await db.execAsync(
@@ -260,7 +337,7 @@ export async function getDatabase() {
   }
 
   try {
-    await db.execAsync('PRAGMA user_version = 1;');
+    await db.execAsync('PRAGMA user_version = 2;');
   } catch (e) {}
 
   await db.withTransactionAsync(async () => {
@@ -344,6 +421,8 @@ async function insertInventoryMovement(
   await recordSyncMutation(db, 'inventory_movements', syncId, 'upsert');
 }
 
+export { getItemLowStockThreshold };
+
 export async function addItem(form) {
   const {
     category,
@@ -356,6 +435,11 @@ export async function addItem(form) {
     selling_price = 0,
     notes = '',
     imei = '',
+    min_stock,
+    supplier_name,
+    supplier_phone,
+    unit_imeis,
+    purchase_source = '',
   } = form;
 
   if (!category || !name) {
@@ -369,6 +453,10 @@ export async function addItem(form) {
 
   const parsedCost = cost_price && !isNaN(cost_price) ? parseFloat(cost_price) : 0;
   const parsedSelling = selling_price && !isNaN(selling_price) ? parseFloat(selling_price) : 0;
+  const hasMinStock = min_stock !== undefined && min_stock !== null && String(min_stock).trim() !== '';
+  const parsedMinStock = hasMinStock ? Math.max(1, parseInt(min_stock, 10) || 10) : 10;
+  const cleanSupplierName = String(supplier_name || '').trim();
+  const cleanSupplierPhone = String(supplier_phone || '').trim();
   const added_on = new Date().toISOString();
   const syncId = generateSyncId();
   const actor = getCurrentActor();
@@ -403,6 +491,40 @@ export async function addItem(form) {
       ]
     );
     itemId = result.lastInsertRowId;
+
+    if (hasMinStock || cleanSupplierName || cleanSupplierPhone) {
+      await db.runAsync(
+        `UPDATE items SET min_stock = ?, supplier_name = ?, supplier_phone = ? WHERE id = ?`,
+        [parsedMinStock, cleanSupplierName, cleanSupplierPhone, itemId]
+      );
+    }
+
+    if (Array.isArray(unit_imeis) && unit_imeis.length > 0) {
+      for (const rawUnitImei of unit_imeis) {
+        const cleanUnitImei = String(rawUnitImei || '').trim();
+        if (!cleanUnitImei) continue;
+        const unitSyncId = generateSyncId();
+        await db.runAsync(
+          `INSERT INTO item_units (
+            item_id, imei, status, purchase_source, created_at,
+            sync_id, created_on, created_by, updated_on, updated_by
+          ) VALUES (?, ?, 'in_stock', ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            itemId,
+            cleanUnitImei,
+            String(purchase_source || cleanSupplierName || '').trim(),
+            added_on,
+            unitSyncId,
+            added_on,
+            actor,
+            added_on,
+            actor,
+          ]
+        );
+        await recordSyncMutation(db, 'item_units', unitSyncId, 'upsert');
+      }
+    }
+
     await recordSyncMutation(db, 'items', syncId, 'upsert');
     await insertInventoryMovement(db, {
       itemId,
@@ -421,6 +543,9 @@ export async function addItem(form) {
   return {
     id: itemId,
     ...form,
+    min_stock: parsedMinStock,
+    supplier_name: cleanSupplierName,
+    supplier_phone: cleanSupplierPhone,
     added_on,
     sync_id: syncId,
     created_on: added_on,
@@ -450,6 +575,81 @@ export async function getItemByIMEI(imei) {
   );
 }
 
+export async function getItemByUnitIMEI(imei) {
+  if (!imei || !imei.trim()) return null;
+  const db = await getDatabase();
+  const clean = imei.trim();
+  const direct = await getItemByIMEI(clean);
+  if (direct) return direct;
+  return await db.getFirstAsync(
+    `SELECT i.* FROM item_units u JOIN items i ON u.item_id = i.id WHERE u.imei = ? ORDER BY u.id DESC LIMIT 1`,
+    [clean]
+  );
+}
+
+export async function getItemUnits(itemId) {
+  if (!itemId) return [];
+  const db = await getDatabase();
+  return await db.getAllAsync(
+    `SELECT * FROM item_units WHERE item_id = ? ORDER BY CASE WHEN status = 'in_stock' THEN 0 ELSE 1 END, id DESC`,
+    [itemId]
+  );
+}
+
+export async function addItemUnits(itemId, imeis = [], purchaseSource = '') {
+  if (!itemId) throw new Error('Item ID is required');
+  const cleanImeis = (Array.isArray(imeis) ? imeis : [imeis])
+    .map((v) => String(v || '').trim())
+    .filter(Boolean);
+  if (!cleanImeis.length) return [];
+
+  const db = await getDatabase();
+  const now = new Date().toISOString();
+  const actor = getCurrentActor();
+  const created = [];
+
+  await db.withTransactionAsync(async () => {
+    for (const unitImei of cleanImeis) {
+      const existing = await db.getFirstAsync(
+        `SELECT id FROM item_units WHERE item_id = ? AND imei = ?`,
+        [itemId, unitImei]
+      );
+      if (existing) continue;
+      const syncId = generateSyncId();
+      const res = await db.runAsync(
+        `INSERT INTO item_units (
+          item_id, imei, status, purchase_source, created_at,
+          sync_id, created_on, created_by, updated_on, updated_by
+        ) VALUES (?, ?, 'in_stock', ?, ?, ?, ?, ?, ?, ?)`,
+        [itemId, unitImei, String(purchaseSource || '').trim(), now, syncId, now, actor, now, actor]
+      );
+      await recordSyncMutation(db, 'item_units', syncId, 'upsert');
+      created.push({
+        id: res.lastInsertRowId,
+        item_id: itemId,
+        imei: unitImei,
+        status: 'in_stock',
+        purchase_source: String(purchaseSource || '').trim(),
+        created_at: now,
+        sync_id: syncId,
+      });
+    }
+  });
+
+  if (created.length > 0) emitLocalMutation();
+  return created;
+}
+
+export async function deleteItemUnit(unitId) {
+  if (!unitId) throw new Error('Unit ID is required');
+  const db = await getDatabase();
+  const existing = await db.getFirstAsync('SELECT sync_id FROM item_units WHERE id = ?', [unitId]);
+  await db.runAsync('DELETE FROM item_units WHERE id = ?', [unitId]);
+  await recordSyncMutation(db, 'item_units', existing?.sync_id, 'delete');
+  emitLocalMutation();
+  return true;
+}
+
 export async function updateItem(id, form) {
   const {
     category,
@@ -462,6 +662,9 @@ export async function updateItem(id, form) {
     selling_price = 0,
     notes = '',
     imei = '',
+    min_stock,
+    supplier_name,
+    supplier_phone,
   } = form;
 
   if (!id) {
@@ -479,6 +682,8 @@ export async function updateItem(id, form) {
 
   const parsedCost = cost_price && !isNaN(cost_price) ? parseFloat(cost_price) : 0;
   const parsedSelling = selling_price && !isNaN(selling_price) ? parseFloat(selling_price) : 0;
+  const hasMinStock = min_stock !== undefined && min_stock !== null && String(min_stock).trim() !== '';
+  const hasSupplier = supplier_name !== undefined || supplier_phone !== undefined;
 
   const updated_on = new Date().toISOString();
   const actor = getCurrentActor();
@@ -511,6 +716,20 @@ export async function updateItem(id, form) {
         id,
       ]
     );
+
+    if (hasMinStock || hasSupplier) {
+      const parsedMinStock = hasMinStock ? Math.max(1, parseInt(min_stock, 10) || 10) : 10;
+      await db.runAsync(
+        `UPDATE items SET min_stock = ?, supplier_name = ?, supplier_phone = ? WHERE id = ?`,
+        [
+          parsedMinStock,
+          String(supplier_name || '').trim(),
+          String(supplier_phone || '').trim(),
+          id,
+        ]
+      );
+    }
+
     await recordSyncMutation(db, 'items', existing?.sync_id, 'upsert');
 
     if (existing && Number(existing.quantity) !== parsedQty) {
@@ -613,7 +832,9 @@ export async function searchItems(text) {
 export async function getInventoryStats() {
   const db = await getDatabase();
   const total = await db.getAllAsync('SELECT COUNT(*) as count FROM items');
-  const lowStock = await db.getAllAsync('SELECT COUNT(*) as count FROM items WHERE quantity < 10');
+  const lowStock = await db.getAllAsync(
+    'SELECT COUNT(*) as count FROM items WHERE quantity < COALESCE(NULLIF(min_stock, 0), 10)'
+  );
   const recent = await db.getAllAsync(
     `SELECT COUNT(*) as count FROM items WHERE added_on >= date('now', '-7 days')`
   );
@@ -623,6 +844,15 @@ export async function getInventoryStats() {
     lowStock: lowStock[0]?.count || 0,
     recent: recent[0]?.count || 0,
   };
+}
+
+export async function getReorderItems() {
+  const db = await getDatabase();
+  return await db.getAllAsync(
+    `SELECT * FROM items
+     WHERE quantity < COALESCE(NULLIF(min_stock, 0), 10)
+     ORDER BY quantity ASC, id DESC`
+  );
 }
 
 export async function recordSale({
@@ -868,12 +1098,13 @@ export function computeFinancialSummary(items = []) {
     const q = Number(item.quantity) || 0;
     const cost = Number(item.cost_price) || 0;
     const sell = Number(item.selling_price) || 0;
+    const threshold = getItemLowStockThreshold(item);
     totalUnits += q;
     totalCost += q * cost;
     totalRetail += q * sell;
     if (q === 0) {
       outOfStock++;
-    } else if (q < 10) {
+    } else if (q < threshold) {
       lowStock++;
     }
   }
@@ -927,6 +1158,407 @@ export async function getAllSales(limit = 50) {
     `SELECT * FROM sales ORDER BY id DESC LIMIT ?`,
     [limit]
   );
+}
+
+export async function recordMultiItemSale({
+  cartItems = [],
+  payment_mode = 'Cash',
+  customer_name = '',
+  customer_phone = '',
+  customer_id = null,
+  discount = 0,
+  notes = '',
+}) {
+  if (!Array.isArray(cartItems) || cartItems.length === 0) {
+    throw new Error('At least one item is required in the bill.');
+  }
+
+  const parsedDiscount = Math.max(0, parseFloat(discount) || 0);
+  const db = await getDatabase();
+  const created_at = new Date().toISOString();
+  const actor = getCurrentActor();
+  const billId = `INV-${created_at.slice(0, 10).replace(/-/g, '')}-${Math.random()
+    .toString(36)
+    .slice(2, 6)
+    .toUpperCase()}`;
+
+  let resolvedCustomerId = customer_id || null;
+  const cleanPhone = String(customer_phone || '').trim();
+  const cleanName = String(customer_name || '').trim();
+  const createdSales = [];
+
+  // Pre-compute gross subtotal to pro-rate bill discount fairly across line items
+  const normalizedLines = cartItems.map((line) => {
+    const qty = parseInt(line.quantity, 10);
+    const unitPrice = parseFloat(line.sold_price ?? line.selling_price ?? 0);
+    if (isNaN(qty) || qty <= 0) {
+      throw new Error(`Invalid quantity for ${line.item_name || line.name || 'item'}`);
+    }
+    if (isNaN(unitPrice) || unitPrice < 0) {
+      throw new Error(`Invalid price for ${line.item_name || line.name || 'item'}`);
+    }
+    return {
+      item_id: line.item_id ?? line.id ?? null,
+      item_name: line.item_name || line.name || 'Item',
+      category: line.category || '',
+      quantity: qty,
+      cost_price: parseFloat(line.cost_price) || 0,
+      unit_price: unitPrice,
+      line_gross: unitPrice * qty,
+      unit_imei: String(line.unit_imei || '').trim(),
+    };
+  });
+
+  const grossSubtotal = normalizedLines.reduce((sum, l) => sum + l.line_gross, 0);
+  const effectiveDiscount = Math.min(parsedDiscount, grossSubtotal);
+
+  await db.withTransactionAsync(async () => {
+    if (!resolvedCustomerId && cleanPhone) {
+      const existingCust = await db.getFirstAsync(
+        'SELECT * FROM customers WHERE phone = ? ORDER BY id ASC LIMIT 1',
+        [cleanPhone]
+      );
+      if (existingCust) {
+        resolvedCustomerId = existingCust.id;
+      } else if (cleanName) {
+        const custSyncId = generateSyncId();
+        const custRes = await db.runAsync(
+          'INSERT INTO customers (name, phone, created_at, updated_at, sync_id, created_on, created_by, updated_on, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [cleanName, cleanPhone, created_at, created_at, custSyncId, created_at, actor, created_at, actor]
+        );
+        resolvedCustomerId = custRes.lastInsertRowId;
+        await recordSyncMutation(db, 'customers', custSyncId, 'upsert');
+      }
+    }
+
+    let remainingDiscount = effectiveDiscount;
+    for (let idx = 0; idx < normalizedLines.length; idx += 1) {
+      const line = normalizedLines[idx];
+      let currentItem = null;
+      if (line.item_id) {
+        currentItem = await db.getFirstAsync(
+          'SELECT id, name, quantity, sync_id FROM items WHERE id = ?',
+          [line.item_id]
+        );
+        if (!currentItem) {
+          throw new Error(`Item not found: ${line.item_name}`);
+        }
+        if (line.quantity > Number(currentItem.quantity)) {
+          throw new Error(
+            `Insufficient stock for ${currentItem.name}: only ${currentItem.quantity} available.`
+          );
+        }
+      }
+
+      const isLast = idx === normalizedLines.length - 1;
+      const lineDiscount =
+        grossSubtotal > 0
+          ? isLast
+            ? remainingDiscount
+            : Math.round((line.line_gross / grossSubtotal) * effectiveDiscount * 100) / 100
+          : 0;
+      remainingDiscount = Math.max(0, remainingDiscount - lineDiscount);
+      const netLineTotal = Math.max(0, line.line_gross - lineDiscount);
+      const netUnitSoldPrice = line.quantity > 0 ? Math.round((netLineTotal / line.quantity) * 100) / 100 : 0;
+
+      const saleSyncId = generateSyncId();
+      const saleNotes = [String(notes || '').trim(), lineDiscount > 0 ? `Discount: ₹${lineDiscount}` : '']
+        .filter(Boolean)
+        .join(' · ');
+
+      const saleRes = await db.runAsync(
+        `INSERT INTO sales (
+          item_id, customer_id, enquiry_id, item_name, category, quantity, cost_price, sold_price,
+          payment_mode, customer_name, customer_phone, notes, created_at,
+          sync_id, created_on, created_by, updated_on, updated_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          line.item_id,
+          resolvedCustomerId,
+          null,
+          line.item_name,
+          line.category,
+          line.quantity,
+          line.cost_price,
+          netUnitSoldPrice,
+          payment_mode,
+          cleanName,
+          cleanPhone,
+          saleNotes,
+          created_at,
+          saleSyncId,
+          created_at,
+          actor,
+          created_at,
+          actor,
+        ]
+      );
+      const saleId = saleRes.lastInsertRowId;
+      await db.runAsync(`UPDATE sales SET bill_id = ?, status = 'Completed' WHERE id = ?`, [
+        billId,
+        saleId,
+      ]);
+      await recordSyncMutation(db, 'sales', saleSyncId, 'upsert');
+
+      if (currentItem) {
+        const quantityBefore = Number(currentItem.quantity);
+        const quantityAfter = quantityBefore - line.quantity;
+        await db.runAsync(
+          `UPDATE items SET quantity = quantity - ?, updated_on = ?, updated_by = ? WHERE id = ?`,
+          [line.quantity, created_at, actor, line.item_id]
+        );
+        await recordSyncMutation(db, 'items', currentItem.sync_id, 'upsert');
+        await insertInventoryMovement(db, {
+          itemId: line.item_id,
+          itemName: line.item_name,
+          movementType: 'sale',
+          quantityDelta: -line.quantity,
+          quantityBefore,
+          quantityAfter,
+          sourceType: 'sale',
+          sourceId: saleId,
+          createdAt: created_at,
+        });
+
+        if (line.unit_imei) {
+          const unitRow = await db.getFirstAsync(
+            `SELECT id, sync_id FROM item_units WHERE item_id = ? AND imei = ? AND status = 'in_stock' LIMIT 1`,
+            [line.item_id, line.unit_imei]
+          );
+          if (unitRow) {
+            await db.runAsync(
+              `UPDATE item_units SET status = 'sold', sale_id = ?, updated_on = ?, updated_by = ? WHERE id = ?`,
+              [saleId, created_at, actor, unitRow.id]
+            );
+            await recordSyncMutation(db, 'item_units', unitRow.sync_id, 'upsert');
+          }
+        }
+      }
+
+      createdSales.push({
+        id: saleId,
+        bill_id: billId,
+        item_id: line.item_id,
+        item_name: line.item_name,
+        quantity: line.quantity,
+        sold_price: netUnitSoldPrice,
+        line_total: netLineTotal,
+        payment_mode,
+        customer_id: resolvedCustomerId,
+        customer_name: cleanName,
+        customer_phone: cleanPhone,
+        created_at,
+      });
+    }
+  });
+
+  emitLocalMutation();
+  return {
+    billId,
+    sales: createdSales,
+    grossSubtotal,
+    discount: effectiveDiscount,
+    netTotal: Math.max(0, grossSubtotal - effectiveDiscount),
+  };
+}
+
+export async function returnOrVoidSale(saleId, reason = '') {
+  if (!saleId) throw new Error('Sale ID is required');
+  const db = await getDatabase();
+  const now = new Date().toISOString();
+  const actor = getCurrentActor();
+
+  await db.withTransactionAsync(async () => {
+    const sale = await db.getFirstAsync('SELECT * FROM sales WHERE id = ?', [saleId]);
+    if (!sale) throw new Error('Sale record not found');
+    if (String(sale.status || '').toLowerCase() === 'returned') {
+      throw new Error('This sale has already been returned.');
+    }
+
+    const updatedNotes = [sale.notes, reason ? `Returned: ${reason}` : 'Returned']
+      .filter(Boolean)
+      .join(' · ');
+
+    await db.runAsync(
+      `UPDATE sales SET status = 'Returned', returned_at = ?, notes = ?, updated_on = ?, updated_by = ? WHERE id = ?`,
+      [now, updatedNotes, now, actor, saleId]
+    );
+    await recordSyncMutation(db, 'sales', sale.sync_id, 'upsert');
+
+    if (sale.item_id) {
+      const item = await db.getFirstAsync(
+        'SELECT id, name, quantity, sync_id FROM items WHERE id = ?',
+        [sale.item_id]
+      );
+      if (item) {
+        const qtyToRestore = Math.max(1, parseInt(sale.quantity, 10) || 1);
+        const before = Number(item.quantity) || 0;
+        const after = before + qtyToRestore;
+        await db.runAsync(
+          `UPDATE items SET quantity = quantity + ?, updated_on = ?, updated_by = ? WHERE id = ?`,
+          [qtyToRestore, now, actor, item.id]
+        );
+        await recordSyncMutation(db, 'items', item.sync_id, 'upsert');
+        await insertInventoryMovement(db, {
+          itemId: item.id,
+          itemName: item.name,
+          movementType: 'return',
+          quantityDelta: qtyToRestore,
+          quantityBefore: before,
+          quantityAfter: after,
+          sourceType: 'sale_return',
+          sourceId: saleId,
+          createdAt: now,
+        });
+      }
+    }
+
+    const linkedUnit = await db.getFirstAsync(
+      `SELECT id, sync_id FROM item_units WHERE sale_id = ?`,
+      [saleId]
+    );
+    if (linkedUnit) {
+      await db.runAsync(
+        `UPDATE item_units SET status = 'in_stock', sale_id = NULL, updated_on = ?, updated_by = ? WHERE id = ?`,
+        [now, actor, linkedUnit.id]
+      );
+      await recordSyncMutation(db, 'item_units', linkedUnit.sync_id, 'upsert');
+    }
+  });
+
+  emitLocalMutation();
+  return true;
+}
+
+export async function getSalesAndProfitReport({ startIso = '', endIso = '' } = {}) {
+  const db = await getDatabase();
+  const hasRange = Boolean(startIso && endIso);
+
+  const sales = hasRange
+    ? await db.getAllAsync(
+        `SELECT * FROM sales WHERE created_at >= ? AND created_at <= ? ORDER BY id DESC`,
+        [startIso, endIso]
+      )
+    : await db.getAllAsync(`SELECT * FROM sales ORDER BY id DESC LIMIT 200`);
+
+  const repairPayments = hasRange
+    ? await db.getAllAsync(
+        `SELECT cp.*, c.name as customer_name, c.phone as customer_phone, r.device_model
+         FROM customer_payments cp
+         LEFT JOIN customers c ON cp.customer_id = c.id
+         LEFT JOIN repairs r ON cp.repair_id = r.id
+         WHERE cp.created_at >= ? AND cp.created_at <= ?
+         ORDER BY cp.id DESC`,
+        [startIso, endIso]
+      )
+    : await db.getAllAsync(
+        `SELECT cp.*, c.name as customer_name, c.phone as customer_phone, r.device_model
+         FROM customer_payments cp
+         LEFT JOIN customers c ON cp.customer_id = c.id
+         LEFT JOIN repairs r ON cp.repair_id = r.id
+         ORDER BY cp.id DESC LIMIT 200`
+      );
+
+  const deliveredRepairs = hasRange
+    ? await db.getAllAsync(
+        `SELECT r.*, c.name as customer_name, c.phone as customer_phone
+         FROM repairs r
+         LEFT JOIN customers c ON r.customer_id = c.id
+         WHERE r.status = 'Delivered' AND r.updated_at >= ? AND r.updated_at <= ?
+         ORDER BY r.id DESC`,
+        [startIso, endIso]
+      )
+    : await db.getAllAsync(
+        `SELECT r.*, c.name as customer_name, c.phone as customer_phone
+         FROM repairs r
+         LEFT JOIN customers c ON r.customer_id = c.id
+         WHERE r.status = 'Delivered'
+         ORDER BY r.id DESC LIMIT 200`
+      );
+
+  const repairParts = hasRange
+    ? await db.getAllAsync(
+        `SELECT rp.* FROM repair_parts rp
+         JOIN repairs r ON rp.repair_id = r.id
+         WHERE r.status = 'Delivered' AND r.updated_at >= ? AND r.updated_at <= ?`,
+        [startIso, endIso]
+      )
+    : await db.getAllAsync(
+        `SELECT rp.* FROM repair_parts rp
+         JOIN repairs r ON rp.repair_id = r.id
+         WHERE r.status = 'Delivered'`
+      );
+
+  const byMode = { Cash: 0, UPI: 0, Card: 0, Khata: 0 };
+  let salesRevenue = 0;
+  let salesCost = 0;
+  let activeSalesCount = 0;
+  let returnedSalesCount = 0;
+
+  for (const s of sales || []) {
+    if (String(s.status || '').toLowerCase() === 'returned') {
+      returnedSalesCount += 1;
+      continue;
+    }
+    const qty = Number(s.quantity) || 1;
+    const lineTotal = (Number(s.sold_price) || 0) * qty;
+    const lineCost = (Number(s.cost_price) || 0) * qty;
+    salesRevenue += lineTotal;
+    salesCost += lineCost;
+    activeSalesCount += 1;
+    const mode = byMode[s.payment_mode] !== undefined ? s.payment_mode : 'Cash';
+    byMode[mode] += lineTotal;
+  }
+
+  let repairCollections = 0;
+  for (const p of repairPayments || []) {
+    const amt = Number(p.amount) || 0;
+    repairCollections += amt;
+    const mode = byMode[p.payment_mode] !== undefined ? p.payment_mode : 'Cash';
+    byMode[mode] += amt;
+  }
+
+  // Fallback for legacy delivered repairs that didn't insert into customer_payments
+  const paymentRepairIds = new Set(
+    (repairPayments || []).filter((p) => p.repair_id != null).map((p) => String(p.repair_id))
+  );
+  let legacyRepairRevenue = 0;
+  for (const r of deliveredRepairs || []) {
+    if (!paymentRepairIds.has(String(r.id))) {
+      const amt = Number(r.advance_paid) || Number(r.estimated_cost) || 0;
+      legacyRepairRevenue += amt;
+      const mode = byMode[r.payment_mode] !== undefined ? r.payment_mode : 'Cash';
+      byMode[mode] += amt;
+    }
+  }
+
+  const totalPartsCost = (repairParts || []).reduce(
+    (sum, p) => sum + (Number(p.unit_cost) || 0) * (Number(p.quantity) || 1),
+    0
+  );
+
+  const totalRepairRevenue = repairCollections + legacyRepairRevenue;
+  const totalRevenue = salesRevenue + totalRepairRevenue;
+  const totalCost = salesCost + totalPartsCost;
+  const grossProfit = totalRevenue - totalCost;
+
+  return {
+    sales: sales || [],
+    repairPayments: repairPayments || [],
+    deliveredRepairs: deliveredRepairs || [],
+    summary: {
+      totalRevenue,
+      salesRevenue,
+      totalRepairRevenue,
+      salesCost,
+      totalPartsCost,
+      grossProfit,
+      activeSalesCount,
+      returnedSalesCount,
+      deliveredRepairsCount: (deliveredRepairs || []).length,
+      byMode,
+    },
+  };
 }
 
 
@@ -1589,6 +2221,8 @@ export async function updateEnquiry(id, form) {
     notes = '',
     status = 'Open',
     estimated_cost = 0,
+    follow_up_date,
+    closed_reason,
   } = form;
 
   const cleanPhone = String(customer_phone || phone || '').trim();
@@ -1630,6 +2264,18 @@ export async function updateEnquiry(id, form) {
       id,
     ]
   );
+
+  if (follow_up_date !== undefined || closed_reason !== undefined) {
+    await db.runAsync(
+      `UPDATE enquiries SET follow_up_date = COALESCE(?, follow_up_date), closed_reason = COALESCE(?, closed_reason) WHERE id = ?`,
+      [
+        follow_up_date !== undefined ? String(follow_up_date || '').trim() : null,
+        closed_reason !== undefined ? String(closed_reason || '').trim() : null,
+        id,
+      ]
+    );
+  }
+
   const updatedEnquiry = await getEnquiryById(id);
   await recordSyncMutation(db, 'enquiries', updatedEnquiry?.sync_id, 'upsert');
   emitLocalMutation();
@@ -1637,14 +2283,14 @@ export async function updateEnquiry(id, form) {
   return updatedEnquiry;
 }
 
-export async function closeEnquiry(id) {
+export async function closeEnquiry(id, reason = '') {
   if (!id) throw new Error('Enquiry ID is required');
   const db = await getDatabase();
   const now = new Date().toISOString();
   const actor = getCurrentActor();
   await db.runAsync(
-    `UPDATE enquiries SET status = 'Closed', closed_at = COALESCE(closed_at, ?), updated_at = ?, updated_on = ?, updated_by = ? WHERE id = ?`,
-    [now, now, now, actor, id]
+    `UPDATE enquiries SET status = 'Closed', closed_at = COALESCE(closed_at, ?), closed_reason = COALESCE(NULLIF(?, ''), closed_reason), updated_at = ?, updated_on = ?, updated_by = ? WHERE id = ?`,
+    [now, String(reason || '').trim(), now, now, actor, id]
   );
   const closedEnquiry = await getEnquiryById(id);
   await recordSyncMutation(db, 'enquiries', closedEnquiry?.sync_id, 'upsert');
@@ -1689,6 +2335,10 @@ export async function addRepair(form) {
     sim_returned = 1,
     sd_returned = 0,
     alt_phone = '',
+    assigned_to,
+    intake_checklist,
+    warranty_days,
+    payment_mode,
   } = form;
 
   if (!customer_id) {
@@ -1755,11 +2405,38 @@ export async function addRepair(form) {
       actor,
     ]
   );
+  const repairId = result.lastInsertRowId;
+
+  const hasRepairExtensions =
+    assigned_to !== undefined ||
+    intake_checklist !== undefined ||
+    warranty_days !== undefined ||
+    payment_mode !== undefined;
+  const serializedChecklist =
+    typeof intake_checklist === 'string'
+      ? intake_checklist
+      : intake_checklist
+      ? JSON.stringify(intake_checklist)
+      : '';
+  const parsedWarrantyDays = warranty_days != null ? Math.max(0, parseInt(warranty_days, 10) || 0) : 0;
+  if (hasRepairExtensions) {
+    await db.runAsync(
+      `UPDATE repairs SET assigned_to = ?, intake_checklist = ?, warranty_days = ?, payment_mode = ? WHERE id = ?`,
+      [
+        String(assigned_to || '').trim(),
+        serializedChecklist,
+        parsedWarrantyDays,
+        String(payment_mode || 'Cash').trim(),
+        repairId,
+      ]
+    );
+  }
+
   await recordSyncMutation(db, 'repairs', syncId, 'upsert');
   emitLocalMutation();
 
   return {
-    id: result.lastInsertRowId,
+    id: repairId,
     customer_id,
     device_id: resolvedDeviceId,
     enquiry_id: enquiry_id || null,
@@ -1824,6 +2501,10 @@ export async function updateRepair(id, form) {
     sim_returned = 1,
     sd_returned = 0,
     alt_phone = '',
+    assigned_to,
+    intake_checklist,
+    warranty_days,
+    payment_mode,
   } = form;
 
   const parsedCost =
@@ -1865,11 +2546,339 @@ export async function updateRepair(id, form) {
       id,
     ]
   );
+
+  if (
+    assigned_to !== undefined ||
+    intake_checklist !== undefined ||
+    warranty_days !== undefined ||
+    payment_mode !== undefined
+  ) {
+    const serializedChecklist =
+      typeof intake_checklist === 'string'
+        ? intake_checklist
+        : intake_checklist
+        ? JSON.stringify(intake_checklist)
+        : null;
+    await db.runAsync(
+      `UPDATE repairs SET
+        assigned_to = COALESCE(?, assigned_to),
+        intake_checklist = COALESCE(?, intake_checklist),
+        warranty_days = COALESCE(?, warranty_days),
+        payment_mode = COALESCE(?, payment_mode)
+       WHERE id = ?`,
+      [
+        assigned_to !== undefined ? String(assigned_to || '').trim() : null,
+        serializedChecklist,
+        warranty_days !== undefined ? Math.max(0, parseInt(warranty_days, 10) || 0) : null,
+        payment_mode !== undefined ? String(payment_mode || 'Cash').trim() : null,
+        id,
+      ]
+    );
+  }
+
   const updatedRepair = await getRepairById(id);
   await recordSyncMutation(db, 'repairs', updatedRepair?.sync_id, 'upsert');
   emitLocalMutation();
 
   return updatedRepair;
+}
+
+export async function deliverRepairWithPayment(
+  repairId,
+  { collectedAmount = 0, paymentMode = 'Cash', notes = '' } = {}
+) {
+  if (!repairId) throw new Error('Repair ID is required');
+  const db = await getDatabase();
+  const now = new Date().toISOString();
+  const actor = getCurrentActor();
+  const mode = String(paymentMode || 'Cash').trim();
+  const parsedAmount = Math.max(0, parseFloat(collectedAmount) || 0);
+
+  await db.withTransactionAsync(async () => {
+    const repair = await db.getFirstAsync('SELECT * FROM repairs WHERE id = ?', [repairId]);
+    if (!repair) throw new Error('Repair not found');
+
+    const currentAdv = Number(repair.advance_paid) || 0;
+    const nextAdvance = mode === 'Khata' ? currentAdv : currentAdv + parsedAmount;
+
+    await db.runAsync(
+      `UPDATE repairs SET status = 'Delivered', advance_paid = ?, payment_mode = ?, updated_at = ?, updated_on = ?, updated_by = ? WHERE id = ?`,
+      [nextAdvance, mode, now, now, actor, repairId]
+    );
+    await recordSyncMutation(db, 'repairs', repair.sync_id, 'upsert');
+
+    if (mode !== 'Khata' && parsedAmount > 0) {
+      const paySyncId = generateSyncId();
+      await db.runAsync(
+        `INSERT INTO customer_payments (
+          customer_id, repair_id, sale_id, amount, payment_mode, notes, created_at,
+          sync_id, created_on, created_by, updated_on, updated_by
+        ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          repair.customer_id,
+          repairId,
+          parsedAmount,
+          mode,
+          String(notes || `Delivery payment (${repair.device_model || 'Device'})`).trim(),
+          now,
+          paySyncId,
+          now,
+          actor,
+          now,
+          actor,
+        ]
+      );
+      await recordSyncMutation(db, 'customer_payments', paySyncId, 'upsert');
+    }
+  });
+
+  emitLocalMutation();
+  return await getRepairById(repairId);
+}
+
+export async function recordCustomerPayment({
+  customer_id,
+  repair_id = null,
+  sale_id = null,
+  amount,
+  payment_mode = 'Cash',
+  notes = '',
+}) {
+  if (!customer_id) throw new Error('Customer ID is required');
+  const parsedAmount = parseFloat(amount);
+  if (isNaN(parsedAmount) || parsedAmount <= 0) {
+    throw new Error('Payment amount must be greater than zero');
+  }
+
+  const db = await getDatabase();
+  const now = new Date().toISOString();
+  const actor = getCurrentActor();
+  const paySyncId = generateSyncId();
+  let paymentId;
+
+  await db.withTransactionAsync(async () => {
+    const res = await db.runAsync(
+      `INSERT INTO customer_payments (
+        customer_id, repair_id, sale_id, amount, payment_mode, notes, created_at,
+        sync_id, created_on, created_by, updated_on, updated_by
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        customer_id,
+        repair_id || null,
+        sale_id || null,
+        parsedAmount,
+        String(payment_mode || 'Cash').trim(),
+        String(notes || '').trim(),
+        now,
+        paySyncId,
+        now,
+        actor,
+        now,
+        actor,
+      ]
+    );
+    paymentId = res.lastInsertRowId;
+    await recordSyncMutation(db, 'customer_payments', paySyncId, 'upsert');
+
+    if (repair_id) {
+      const rep = await db.getFirstAsync('SELECT sync_id FROM repairs WHERE id = ?', [repair_id]);
+      await db.runAsync(
+        `UPDATE repairs SET advance_paid = COALESCE(advance_paid, 0) + ?, updated_at = ?, updated_on = ?, updated_by = ? WHERE id = ?`,
+        [parsedAmount, now, now, actor, repair_id]
+      );
+      await recordSyncMutation(db, 'repairs', rep?.sync_id, 'upsert');
+    }
+  });
+
+  emitLocalMutation();
+  return {
+    id: paymentId,
+    customer_id,
+    repair_id: repair_id || null,
+    sale_id: sale_id || null,
+    amount: parsedAmount,
+    payment_mode: String(payment_mode || 'Cash').trim(),
+    notes: String(notes || '').trim(),
+    created_at: now,
+    sync_id: paySyncId,
+  };
+}
+
+export async function getPaymentsByCustomerId(customerId) {
+  if (!customerId) return [];
+  const db = await getDatabase();
+  return await db.getAllAsync(
+    `SELECT * FROM customer_payments WHERE customer_id = ? ORDER BY created_at DESC, id DESC`,
+    [customerId]
+  );
+}
+
+export async function getAllCustomerPayments() {
+  const db = await getDatabase();
+  return await db.getAllAsync(
+    `SELECT * FROM customer_payments ORDER BY created_at DESC, id DESC`
+  );
+}
+
+export async function getPartsByRepairId(repairId) {
+  if (!repairId) return [];
+  const db = await getDatabase();
+  return await db.getAllAsync(
+    `SELECT * FROM repair_parts WHERE repair_id = ? ORDER BY id DESC`,
+    [repairId]
+  );
+}
+
+export async function addRepairPart({
+  repair_id,
+  item_id,
+  quantity = 1,
+  unit_price,
+  addToEstimate = false,
+}) {
+  if (!repair_id) throw new Error('Repair ID is required');
+  if (!item_id) throw new Error('Inventory item is required');
+  const parsedQty = parseInt(quantity, 10);
+  if (isNaN(parsedQty) || parsedQty <= 0) {
+    throw new Error('Part quantity must be at least 1');
+  }
+
+  const db = await getDatabase();
+  const now = new Date().toISOString();
+  const actor = getCurrentActor();
+  const partSyncId = generateSyncId();
+  let createdPart = null;
+
+  await db.withTransactionAsync(async () => {
+    const item = await db.getFirstAsync('SELECT * FROM items WHERE id = ?', [item_id]);
+    if (!item) throw new Error('Inventory item not found');
+    if (Number(item.quantity) < parsedQty) {
+      throw new Error(`Insufficient stock for ${item.name}: only ${item.quantity} left.`);
+    }
+
+    const repair = await db.getFirstAsync('SELECT id, sync_id FROM repairs WHERE id = ?', [
+      repair_id,
+    ]);
+    if (!repair) throw new Error('Repair job not found');
+
+    const resolvedPrice =
+      unit_price !== undefined && unit_price !== '' && !isNaN(unit_price)
+        ? parseFloat(unit_price)
+        : parseFloat(item.selling_price) || 0;
+    const resolvedCost = parseFloat(item.cost_price) || 0;
+
+    const res = await db.runAsync(
+      `INSERT INTO repair_parts (
+        repair_id, item_id, item_name, quantity, unit_cost, unit_price, created_at,
+        sync_id, created_on, created_by, updated_on, updated_by
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        repair_id,
+        item_id,
+        item.name,
+        parsedQty,
+        resolvedCost,
+        resolvedPrice,
+        now,
+        partSyncId,
+        now,
+        actor,
+        now,
+        actor,
+      ]
+    );
+    const partId = res.lastInsertRowId;
+    await recordSyncMutation(db, 'repair_parts', partSyncId, 'upsert');
+
+    const before = Number(item.quantity) || 0;
+    const after = before - parsedQty;
+    await db.runAsync(
+      `UPDATE items SET quantity = quantity - ?, updated_on = ?, updated_by = ? WHERE id = ?`,
+      [parsedQty, now, actor, item_id]
+    );
+    await recordSyncMutation(db, 'items', item.sync_id, 'upsert');
+
+    await insertInventoryMovement(db, {
+      itemId: item_id,
+      itemName: item.name,
+      movementType: 'repair_part',
+      quantityDelta: -parsedQty,
+      quantityBefore: before,
+      quantityAfter: after,
+      sourceType: 'repair_part',
+      sourceId: partId,
+      createdAt: now,
+    });
+
+    if (addToEstimate && resolvedPrice > 0) {
+      await db.runAsync(
+        `UPDATE repairs SET estimated_cost = COALESCE(estimated_cost, 0) + ?, updated_at = ?, updated_on = ?, updated_by = ? WHERE id = ?`,
+        [resolvedPrice * parsedQty, now, now, actor, repair_id]
+      );
+      await recordSyncMutation(db, 'repairs', repair.sync_id, 'upsert');
+    }
+
+    createdPart = {
+      id: partId,
+      repair_id,
+      item_id,
+      item_name: item.name,
+      quantity: parsedQty,
+      unit_cost: resolvedCost,
+      unit_price: resolvedPrice,
+      created_at: now,
+      sync_id: partSyncId,
+    };
+  });
+
+  emitLocalMutation();
+  return createdPart;
+}
+
+export async function removeRepairPart(partId) {
+  if (!partId) throw new Error('Repair part ID is required');
+  const db = await getDatabase();
+  const now = new Date().toISOString();
+  const actor = getCurrentActor();
+
+  await db.withTransactionAsync(async () => {
+    const part = await db.getFirstAsync('SELECT * FROM repair_parts WHERE id = ?', [partId]);
+    if (!part) return;
+
+    if (part.item_id) {
+      const item = await db.getFirstAsync(
+        'SELECT id, name, quantity, sync_id FROM items WHERE id = ?',
+        [part.item_id]
+      );
+      if (item) {
+        const qty = Number(part.quantity) || 1;
+        const before = Number(item.quantity) || 0;
+        const after = before + qty;
+        await db.runAsync(
+          `UPDATE items SET quantity = quantity + ?, updated_on = ?, updated_by = ? WHERE id = ?`,
+          [qty, now, actor, item.id]
+        );
+        await recordSyncMutation(db, 'items', item.sync_id, 'upsert');
+        await insertInventoryMovement(db, {
+          itemId: item.id,
+          itemName: item.name,
+          movementType: 'repair_part_return',
+          quantityDelta: qty,
+          quantityBefore: before,
+          quantityAfter: after,
+          sourceType: 'repair_part_return',
+          sourceId: partId,
+          createdAt: now,
+        });
+      }
+    }
+
+    await db.runAsync('DELETE FROM repair_parts WHERE id = ?', [partId]);
+    await recordSyncMutation(db, 'repair_parts', part.sync_id, 'delete');
+  });
+
+  emitLocalMutation();
+  return true;
 }
 
 export async function updateRepairStatus(id, newStatus) {
@@ -2225,7 +3234,9 @@ export async function getHomeDashboardStats() {
      WHERE (status IS NULL OR status = 'In Progress')`
   );
 
-  const lowStock = await db.getAllAsync('SELECT COUNT(*) as count FROM items WHERE quantity < 10');
+  const lowStock = await db.getAllAsync(
+    'SELECT COUNT(*) as count FROM items WHERE quantity < COALESCE(NULLIF(min_stock, 0), 10)'
+  );
 
   return {
     dueToday: dueToday[0]?.count || 0,
@@ -2324,7 +3335,7 @@ export async function universalSearch(rawQuery, { scope = 'all', limitPerTable =
   const itemFilter = buildTokenWhere(['name', 'brand', 'model', 'category', 'part_type', 'imei', 'notes'], parsed);
   const itemSql =
     parsed.statusIntent === 'low_stock'
-      ? `SELECT * FROM items WHERE quantity > 0 AND quantity < 10 ORDER BY quantity ASC, id DESC LIMIT ?`
+      ? `SELECT * FROM items WHERE quantity > 0 AND quantity < COALESCE(NULLIF(min_stock, 0), 10) ORDER BY quantity ASC, id DESC LIMIT ?`
       : parsed.statusIntent === 'out_of_stock'
       ? `SELECT * FROM items WHERE COALESCE(quantity, 0) = 0 ORDER BY id DESC LIMIT ?`
       : `SELECT * FROM items WHERE ${itemFilter.whereSql} ORDER BY id DESC LIMIT ?`;
@@ -2451,6 +3462,9 @@ export const SYNC_TABLES_ORDER = [
   'repairs',
   'sales',
   'inventory_movements',
+  'customer_payments',
+  'repair_parts',
+  'item_units',
 ];
 
 export async function getSyncMeta(key) {
@@ -2512,6 +3526,16 @@ async function enrichRecordForSync(db, tableName, row) {
     enriched.enquiry_sync_id = await resolveSyncIdByLocalId(db, 'enquiries', row.enquiry_id);
   } else if (tableName === 'inventory_movements') {
     enriched.item_sync_id = await resolveSyncIdByLocalId(db, 'items', row.item_id);
+  } else if (tableName === 'customer_payments') {
+    enriched.customer_sync_id = await resolveSyncIdByLocalId(db, 'customers', row.customer_id);
+    enriched.repair_sync_id = await resolveSyncIdByLocalId(db, 'repairs', row.repair_id);
+    enriched.sale_sync_id = await resolveSyncIdByLocalId(db, 'sales', row.sale_id);
+  } else if (tableName === 'repair_parts') {
+    enriched.repair_sync_id = await resolveSyncIdByLocalId(db, 'repairs', row.repair_id);
+    enriched.item_sync_id = await resolveSyncIdByLocalId(db, 'items', row.item_id);
+  } else if (tableName === 'item_units') {
+    enriched.item_sync_id = await resolveSyncIdByLocalId(db, 'items', row.item_id);
+    enriched.sale_sync_id = await resolveSyncIdByLocalId(db, 'sales', row.sale_id);
   }
   return enriched;
 }
@@ -2540,6 +3564,9 @@ export async function clearShopLocalData() {
   try {
     await db.withTransactionAsync(async () => {
       await db.runAsync('DELETE FROM sync_outbox;');
+      await db.runAsync('DELETE FROM item_units;');
+      await db.runAsync('DELETE FROM repair_parts;');
+      await db.runAsync('DELETE FROM customer_payments;');
       await db.runAsync('DELETE FROM inventory_movements;');
       await db.runAsync('DELETE FROM sales;');
       await db.runAsync('DELETE FROM repairs;');
@@ -2588,6 +3615,7 @@ async function applyRemoteRow(db, tableName, doc) {
         `UPDATE items SET
           category = ?, name = ?, brand = ?, model = ?, part_type = ?,
           quantity = ?, cost_price = ?, selling_price = ?, added_on = ?, notes = ?, imei = ?,
+          min_stock = ?, supplier_name = ?, supplier_phone = ?,
           created_on = ?, created_by = ?, updated_on = ?, updated_by = ?
          WHERE sync_id = ?`,
         [
@@ -2602,6 +3630,9 @@ async function applyRemoteRow(db, tableName, doc) {
           doc.added_on ?? createdOn,
           doc.notes ?? '',
           doc.imei ?? '',
+          doc.min_stock ?? 10,
+          doc.supplier_name ?? '',
+          doc.supplier_phone ?? '',
           createdOn,
           createdBy,
           updatedOn,
@@ -2613,8 +3644,9 @@ async function applyRemoteRow(db, tableName, doc) {
       await db.runAsync(
         `INSERT INTO items (
           category, name, brand, model, part_type, quantity, cost_price, selling_price,
-          added_on, notes, imei, sync_id, created_on, created_by, updated_on, updated_by
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          added_on, notes, imei, min_stock, supplier_name, supplier_phone,
+          sync_id, created_on, created_by, updated_on, updated_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           doc.category ?? null,
           doc.name ?? 'Item',
@@ -2627,6 +3659,9 @@ async function applyRemoteRow(db, tableName, doc) {
           doc.added_on ?? createdOn,
           doc.notes ?? '',
           doc.imei ?? '',
+          doc.min_stock ?? 10,
+          doc.supplier_name ?? '',
+          doc.supplier_phone ?? '',
           syncId,
           createdOn,
           createdBy,
@@ -2747,6 +3782,7 @@ async function applyRemoteRow(db, tableName, doc) {
         `UPDATE enquiries SET
           customer_id = ?, device_id = ?, customer_name = ?, customer_phone = ?, alt_phone = ?,
           device_model = ?, imei = ?, notes = ?, status = ?, estimated_cost = ?, closed_at = ?,
+          follow_up_date = ?, closed_reason = ?,
           created_at = ?, updated_at = ?, created_on = ?, created_by = ?, updated_on = ?, updated_by = ?
          WHERE sync_id = ?`,
         [
@@ -2761,6 +3797,8 @@ async function applyRemoteRow(db, tableName, doc) {
           doc.status ?? 'Open',
           doc.estimated_cost ?? 0,
           doc.closed_at ?? null,
+          doc.follow_up_date ?? '',
+          doc.closed_reason ?? '',
           doc.created_at ?? createdOn,
           doc.updated_at ?? updatedOn,
           createdOn,
@@ -2774,9 +3812,9 @@ async function applyRemoteRow(db, tableName, doc) {
       await db.runAsync(
         `INSERT INTO enquiries (
           customer_id, device_id, customer_name, customer_phone, alt_phone,
-          device_model, imei, notes, status, estimated_cost, closed_at,
+          device_model, imei, notes, status, estimated_cost, closed_at, follow_up_date, closed_reason,
           created_at, updated_at, sync_id, created_on, created_by, updated_on, updated_by
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           customerId,
           deviceId,
@@ -2789,6 +3827,8 @@ async function applyRemoteRow(db, tableName, doc) {
           doc.status ?? 'Open',
           doc.estimated_cost ?? 0,
           doc.closed_at ?? null,
+          doc.follow_up_date ?? '',
+          doc.closed_reason ?? '',
           doc.created_at ?? createdOn,
           doc.updated_at ?? updatedOn,
           syncId,
@@ -2813,6 +3853,7 @@ async function applyRemoteRow(db, tableName, doc) {
           customer_id = ?, device_id = ?, enquiry_id = ?, device_model = ?, imei = ?, issue = ?,
           status = ?, delivery_date = ?, estimated_cost = ?, advance_paid = ?, notes = ?,
           passcode = ?, passcode_disabled = ?, sim_returned = ?, sd_returned = ?, alt_phone = ?,
+          assigned_to = ?, intake_checklist = ?, warranty_days = ?, payment_mode = ?,
           created_at = ?, updated_at = ?, created_on = ?, created_by = ?, updated_on = ?, updated_by = ?
          WHERE sync_id = ?`,
         [
@@ -2832,6 +3873,10 @@ async function applyRemoteRow(db, tableName, doc) {
           doc.sim_returned !== undefined && doc.sim_returned !== null ? doc.sim_returned : 1,
           doc.sd_returned ?? 0,
           doc.alt_phone ?? '',
+          doc.assigned_to ?? '',
+          doc.intake_checklist ?? '',
+          doc.warranty_days ?? 0,
+          doc.payment_mode ?? 'Cash',
           doc.created_at ?? createdOn,
           doc.updated_at ?? updatedOn,
           createdOn,
@@ -2846,8 +3891,9 @@ async function applyRemoteRow(db, tableName, doc) {
         `INSERT INTO repairs (
           customer_id, device_id, enquiry_id, device_model, imei, issue, status, delivery_date,
           estimated_cost, advance_paid, notes, passcode, passcode_disabled, sim_returned, sd_returned, alt_phone,
+          assigned_to, intake_checklist, warranty_days, payment_mode,
           created_at, updated_at, sync_id, created_on, created_by, updated_on, updated_by
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           customerId,
           deviceId,
@@ -2865,6 +3911,10 @@ async function applyRemoteRow(db, tableName, doc) {
           doc.sim_returned !== undefined && doc.sim_returned !== null ? doc.sim_returned : 1,
           doc.sd_returned ?? 0,
           doc.alt_phone ?? '',
+          doc.assigned_to ?? '',
+          doc.intake_checklist ?? '',
+          doc.warranty_days ?? 0,
+          doc.payment_mode ?? 'Cash',
           doc.created_at ?? createdOn,
           doc.updated_at ?? updatedOn,
           syncId,
@@ -2882,13 +3932,29 @@ async function applyRemoteRow(db, tableName, doc) {
     const itemId = await resolveLocalIdBySyncId(db, 'items', doc.item_sync_id);
     const customerId = await resolveLocalIdBySyncId(db, 'customers', doc.customer_sync_id);
     const enquiryId = await resolveLocalIdBySyncId(db, 'enquiries', doc.enquiry_sync_id);
-    if (!existing) {
+    if (existing) {
+      await db.runAsync(
+        `UPDATE sales SET
+          status = ?, returned_at = ?, notes = ?, bill_id = ?,
+          updated_on = ?, updated_by = ?
+         WHERE sync_id = ?`,
+        [
+          doc.status ?? 'Completed',
+          doc.returned_at ?? null,
+          doc.notes ?? '',
+          doc.bill_id ?? '',
+          updatedOn,
+          updatedBy,
+          syncId,
+        ]
+      );
+    } else {
       await db.runAsync(
         `INSERT INTO sales (
           item_id, customer_id, enquiry_id, item_name, category, quantity, cost_price, sold_price,
-          payment_mode, customer_name, customer_phone, notes, created_at,
+          payment_mode, customer_name, customer_phone, notes, bill_id, status, returned_at, created_at,
           sync_id, created_on, created_by, updated_on, updated_by
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           itemId,
           customerId,
@@ -2902,6 +3968,9 @@ async function applyRemoteRow(db, tableName, doc) {
           doc.customer_name ?? '',
           doc.customer_phone ?? '',
           doc.notes ?? '',
+          doc.bill_id ?? '',
+          doc.status ?? 'Completed',
+          doc.returned_at ?? null,
           doc.created_at ?? createdOn,
           syncId,
           createdOn,
@@ -2931,6 +4000,98 @@ async function applyRemoteRow(db, tableName, doc) {
           doc.quantity_after ?? null,
           doc.source_type ?? null,
           doc.source_id ?? null,
+          doc.created_at ?? createdOn,
+          syncId,
+          createdOn,
+          createdBy,
+          updatedOn,
+          updatedBy,
+        ]
+      );
+    }
+    return;
+  }
+
+  if (tableName === 'customer_payments') {
+    const customerId = await resolveLocalIdBySyncId(db, 'customers', doc.customer_sync_id);
+    if (!customerId) return;
+    const repairId = await resolveLocalIdBySyncId(db, 'repairs', doc.repair_sync_id);
+    const saleId = await resolveLocalIdBySyncId(db, 'sales', doc.sale_sync_id);
+    if (!existing) {
+      await db.runAsync(
+        `INSERT INTO customer_payments (
+          customer_id, repair_id, sale_id, amount, payment_mode, notes, created_at,
+          sync_id, created_on, created_by, updated_on, updated_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          customerId,
+          repairId,
+          saleId,
+          doc.amount ?? 0,
+          doc.payment_mode ?? 'Cash',
+          doc.notes ?? '',
+          doc.created_at ?? createdOn,
+          syncId,
+          createdOn,
+          createdBy,
+          updatedOn,
+          updatedBy,
+        ]
+      );
+    }
+    return;
+  }
+
+  if (tableName === 'repair_parts') {
+    const repairId = await resolveLocalIdBySyncId(db, 'repairs', doc.repair_sync_id);
+    if (!repairId) return;
+    const itemId = await resolveLocalIdBySyncId(db, 'items', doc.item_sync_id);
+    if (!existing) {
+      await db.runAsync(
+        `INSERT INTO repair_parts (
+          repair_id, item_id, item_name, quantity, unit_cost, unit_price, created_at,
+          sync_id, created_on, created_by, updated_on, updated_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          repairId,
+          itemId,
+          doc.item_name ?? 'Part',
+          doc.quantity ?? 1,
+          doc.unit_cost ?? 0,
+          doc.unit_price ?? 0,
+          doc.created_at ?? createdOn,
+          syncId,
+          createdOn,
+          createdBy,
+          updatedOn,
+          updatedBy,
+        ]
+      );
+    }
+    return;
+  }
+
+  if (tableName === 'item_units') {
+    const itemId = await resolveLocalIdBySyncId(db, 'items', doc.item_sync_id);
+    if (!itemId) return;
+    const saleId = await resolveLocalIdBySyncId(db, 'sales', doc.sale_sync_id);
+    if (existing) {
+      await db.runAsync(
+        `UPDATE item_units SET status = ?, sale_id = ?, updated_on = ?, updated_by = ? WHERE sync_id = ?`,
+        [doc.status ?? 'in_stock', saleId, updatedOn, updatedBy, syncId]
+      );
+    } else {
+      await db.runAsync(
+        `INSERT INTO item_units (
+          item_id, imei, status, purchase_source, sale_id, created_at,
+          sync_id, created_on, created_by, updated_on, updated_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          itemId,
+          doc.imei ?? '',
+          doc.status ?? 'in_stock',
+          doc.purchase_source ?? '',
+          saleId,
           doc.created_at ?? createdOn,
           syncId,
           createdOn,
