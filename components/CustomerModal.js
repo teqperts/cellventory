@@ -56,6 +56,30 @@ export function validateIntakeCustomerName(actionType, customerName) {
   return { valid: true, error: '' };
 }
 
+export const REPAIR_ISSUE_PRESETS = [
+  'Screen / Display',
+  'Battery',
+  'Charging Port',
+  'Speaker / Mic',
+  'Water Damage',
+  'Software / Unlock',
+];
+
+export function appendIssuePreset(currentIssue, preset) {
+  const cleanPreset = String(preset || '').trim();
+  if (!cleanPreset) return String(currentIssue || '');
+  const current = String(currentIssue || '').trim();
+  if (!current) return cleanPreset;
+  const parts = current
+    .split(',')
+    .map((p) => p.trim().toLowerCase())
+    .filter(Boolean);
+  if (parts.includes(cleanPreset.toLowerCase())) {
+    return current;
+  }
+  return `${current}, ${cleanPreset}`;
+}
+
 export const ACTION_TYPES = [
   { id: 'Enquiry', label: 'Enquiry', icon: 'help-circle', color: colors.lowStock, bg: colors.lowStockBg, border: colors.lowStock },
   { id: 'Repair', label: 'Repair', icon: 'tool', color: colors.primary, bg: colors.surfaceElevated, border: colors.borderStrong },
@@ -1039,6 +1063,18 @@ export default function CustomerModal({
                   />
 
                   <Text style={styles.fieldLabel}>Issue / Problem Description *</Text>
+                  <View style={[styles.dateChipsRow, { flexWrap: 'wrap', gap: 6, marginBottom: 8 }]}>
+                    {REPAIR_ISSUE_PRESETS.map((preset) => (
+                      <TouchableOpacity
+                        key={preset}
+                        style={styles.dateChip}
+                        onPress={() => setRepairIssue((prev) => appendIssuePreset(prev, preset))}
+                        activeOpacity={0.7}
+                      >
+                        <Text style={styles.dateChipText}>+ {preset}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
                   <TextInput
                     style={[styles.plainInput, styles.multilineInput]}
                     placeholder="Describe problem (e.g. Screen cracked, touch not working)"

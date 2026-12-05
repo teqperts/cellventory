@@ -14,6 +14,7 @@ import {
 
 import IMEIScannerModal from '../components/IMEIScannerModal';
 import CustomerModal from '../components/CustomerModal';
+import ItemModal from '../components/ItemModal';
 import PaginationFooter from '../components/PaginationFooter';
 import UniversalSearchOverlay from '../components/UniversalSearchOverlay';
 import { borderRadius, colors, layout, shadows } from '../constants/theme';
@@ -26,7 +27,9 @@ import {
   getNextActionSuggestions,
   getOpenEnquiries,
   universalSearch,
+  updateRepairStatus,
 } from '../database/Helper';
+import { formatINR } from '../utils/customers';
 import { usePagination } from '../utils/pagination';
 import {
   clearRecentSearches,
@@ -57,7 +60,9 @@ export default function HomeScreen() {
   });
   const [scannerVisible, setScannerVisible] = useState(false);
   const [quickEntryVisible, setQuickEntryVisible] = useState(false);
+  const [quickEntryAction, setQuickEntryAction] = useState('Enquiry');
   const [quickEntryImei, setQuickEntryImei] = useState('');
+  const [addItemVisible, setAddItemVisible] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   const {
@@ -368,6 +373,65 @@ export default function HomeScreen() {
     setQuickEntryVisible(true);
   };
 
+  const openQuickEntry = (action = 'Enquiry') => {
+    setQuickEntryImei('');
+    setQuickEntryAction(action);
+    setQuickEntryVisible(true);
+  };
+
+  const handleMarkDeliveryReady = (delivery) => {
+    const label = delivery.device_model || 'this device';
+    Alert.alert(
+      'Mark Ready for Delivery',
+      `Mark ${label} as Ready for Delivery?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Mark Ready',
+          onPress: async () => {
+            try {
+              await updateRepairStatus(delivery.id, 'Ready for Delivery');
+              await loadDashboardData();
+            } catch (err) {
+              console.error('Failed to mark repair ready:', err);
+              Alert.alert('Error', 'Failed to update repair status.');
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const handleDeliverToday = (delivery) => {
+    const label = delivery.device_model || 'this device';
+    const balance = Math.max(
+      0,
+      (Number(delivery.estimated_cost) || 0) - (Number(delivery.advance_paid) || 0)
+    );
+    const title = balance > 0 ? 'Collect Remaining Balance' : 'Confirm Delivery';
+    const message =
+      balance > 0
+        ? `Remaining balance for ${label} is ${formatINR(balance)}. Confirm handover and payment collection?`
+        : `Mark ${label} as Delivered?`;
+    const confirmLabel = balance > 0 ? 'Deliver & Collect' : 'Mark Delivered';
+
+    Alert.alert(title, message, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: confirmLabel,
+        onPress: async () => {
+          try {
+            await updateRepairStatus(delivery.id, 'Delivered');
+            await loadDashboardData();
+          } catch (err) {
+            console.error('Failed to mark repair delivered:', err);
+            Alert.alert('Error', 'Failed to update repair status.');
+          }
+        },
+      },
+    ]);
+  };
+
   const hasNextActions =
     nextActions.pendingInquiries.length > 0 ||
     nextActions.criticalStock.length > 0 ||
@@ -439,6 +503,61 @@ export default function HomeScreen() {
               highlightBg={colors.lowStockBg}
               onPress={() => navigation.navigate('Inventory', { filter: 'Low Stock' })}
             />
+          </View>
+
+          {/* Quick Actions Strip */}
+          <View style={styles.quickActionsRow}>
+            <TouchableOpacity
+              style={styles.quickActionBtn}
+              activeOpacity={0.75}
+              onPress={() => openQuickEntry('Repair')}
+              accessibilityRole="button"
+              accessibilityLabel="New Repair"
+            >
+              <View style={[styles.quickActionIcon, { backgroundColor: colors.surfaceElevated }]}>
+                <Feather name="tool" size={16} color={colors.primary} />
+              </View>
+              <Text style={styles.quickActionLabel} numberOfLines={1}>New Repair</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.quickActionBtn}
+              activeOpacity={0.75}
+              onPress={() => openQuickEntry('Enquiry')}
+              accessibilityRole="button"
+              accessibilityLabel="New Enquiry"
+            >
+              <View style={[styles.quickActionIcon, { backgroundColor: colors.lowStockBg }]}>
+                <Feather name="help-circle" size={16} color={colors.lowStock} />
+              </View>
+              <Text style={styles.quickActionLabel} numberOfLines={1}>New Enquiry</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.quickActionBtn}
+              activeOpacity={0.75}
+              onPress={() => setAddItemVisible(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Add Stock"
+            >
+              <View style={[styles.quickActionIcon, { backgroundColor: colors.inStockBg }]}>
+                <Feather name="package" size={16} color={colors.inStock} />
+              </View>
+              <Text style={styles.quickActionLabel} numberOfLines={1}>Add Stock</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.quickActionBtn}
+              activeOpacity={0.75}
+              onPress={() => setScannerVisible(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Scan IMEI"
+            >
+              <View style={[styles.quickActionIcon, { backgroundColor: colors.surfaceElevated }]}>
+                <Feather name="maximize" size={16} color={colors.primary} />
+              </View>
+              <Text style={styles.quickActionLabel} numberOfLines={1}>Scan IMEI</Text>
+            </TouchableOpacity>
           </View>
 
           {/* Smart IMEI Scanner Router Banner */}
@@ -565,10 +684,21 @@ export default function HomeScreen() {
                       <TouchableOpacity
                         style={styles.btnActionDeliver}
                         activeOpacity={0.8}
-                        onPress={() => openCustomerDetails(delivery)}
+                        onPress={() =>
+                          isReady
+                            ? handleDeliverToday(delivery)
+                            : handleMarkDeliveryReady(delivery)
+                        }
                       >
-                        <Feather name="arrow-right-circle" size={14} color={colors.textInverse} style={{ marginRight: 4 }} />
-                        <Text style={[styles.btnActionText, { color: colors.textInverse }]}>View Repair</Text>
+                        <Feather
+                          name={isReady ? 'check-circle' : 'check'}
+                          size={14}
+                          color={colors.textInverse}
+                          style={{ marginRight: 4 }}
+                        />
+                        <Text style={[styles.btnActionText, { color: colors.textInverse }]}>
+                          {isReady ? 'Deliver' : 'Mark Ready'}
+                        </Text>
                       </TouchableOpacity>
                     </View>
                   </TouchableOpacity>
@@ -741,10 +871,7 @@ export default function HomeScreen() {
       {/* Global + Quick Entry Floating Action Button */}
       <TouchableOpacity
         style={styles.fab}
-        onPress={() => {
-          setQuickEntryImei('');
-          setQuickEntryVisible(true);
-        }}
+        onPress={() => openQuickEntry('Enquiry')}
         activeOpacity={0.85}
         accessibilityLabel="Quick Entry"
       >
@@ -753,11 +880,19 @@ export default function HomeScreen() {
 
       <CustomerModal
         visible={quickEntryVisible}
+        initialAction={quickEntryAction}
         initialImei={quickEntryImei}
         onClose={() => {
           setQuickEntryVisible(false);
           setQuickEntryImei('');
         }}
+        onSuccess={() => loadDashboardData()}
+      />
+
+      <ItemModal
+        visible={addItemVisible}
+        mode="create"
+        onClose={() => setAddItemVisible(false)}
         onSuccess={() => loadDashboardData()}
       />
     </View>
@@ -887,6 +1022,37 @@ const styles = StyleSheet.create({
     color: colors.accent,
     fontWeight: '700',
     marginTop: 4,
+  },
+  quickActionsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+    gap: 8,
+  },
+  quickActionBtn: {
+    flex: 1,
+    backgroundColor: colors.surface,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: 10,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    ...shadows.card,
+  },
+  quickActionIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 5,
+  },
+  quickActionLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.textPrimary,
+    textAlign: 'center',
   },
   scannerBanner: {
     flexDirection: 'row',

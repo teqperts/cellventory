@@ -18,7 +18,22 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { borderRadius, colors, shadows } from '../constants/theme';
 import { useShop } from '../context/ShopContext';
-import { recordSale } from '../database/Helper';
+import { recordSale, searchCustomersByPhonePrefix } from '../database/Helper';
+
+export function validateQuickSaleCustomer(paymentMode, customerName, customerPhone) {
+  if (paymentMode !== 'Khata') {
+    return { valid: true, error: '' };
+  }
+  const cleanName = String(customerName || '').trim();
+  const cleanDigits = String(customerPhone || '').replace(/\D/g, '');
+  if (!cleanName && cleanDigits.length < 6) {
+    return {
+      valid: false,
+      error: 'Please enter a customer name or phone number for a Khata (credit) sale.',
+    };
+  }
+  return { valid: true, error: '' };
+}
 
 export default function QuickSaleModal({ visible, item, onClose, onSuccess }) {
   const { shopName } = useShop();
@@ -29,6 +44,7 @@ export default function QuickSaleModal({ visible, item, onClose, onSuccess }) {
   const [paymentMode, setPaymentMode] = useState('Cash');
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
+  const [phoneSuggestions, setPhoneSuggestions] = useState([]);
   const [shareWhatsApp, setShareWhatsApp] = useState(false);
   const [loading, setLoading] = useState(false);
 
@@ -39,9 +55,31 @@ export default function QuickSaleModal({ visible, item, onClose, onSuccess }) {
       setPaymentMode('Cash');
       setCustomerName('');
       setCustomerPhone('');
+      setPhoneSuggestions([]);
       setShareWhatsApp(false);
     }
   }, [item, visible]);
+
+  const handlePhoneChange = async (val) => {
+    setCustomerPhone(val);
+    const digits = String(val || '').replace(/\D/g, '');
+    if (digits.length < 3) {
+      setPhoneSuggestions([]);
+      return;
+    }
+    try {
+      const matches = await searchCustomersByPhonePrefix(digits, 5);
+      setPhoneSuggestions(matches || []);
+    } catch {
+      setPhoneSuggestions([]);
+    }
+  };
+
+  const handleSelectSuggestion = (cust) => {
+    setCustomerName(cust.name || '');
+    setCustomerPhone(cust.phone || '');
+    setPhoneSuggestions([]);
+  };
 
   if (!item) return null;
 
@@ -95,6 +133,11 @@ export default function QuickSaleModal({ visible, item, onClose, onSuccess }) {
     }
     if (isNaN(unitPrice) || unitPrice < 0) {
       Alert.alert('⚠️ Invalid Price', 'Please enter a valid selling price.');
+      return;
+    }
+    const customerValidation = validateQuickSaleCustomer(paymentMode, customerName, customerPhone);
+    if (!customerValidation.valid) {
+      Alert.alert('⚠️ Customer Required for Khata', customerValidation.error);
       return;
     }
 
@@ -251,23 +294,45 @@ export default function QuickSaleModal({ visible, item, onClose, onSuccess }) {
               </View>
             </View>
 
-            {/* Optional Customer Info */}
+            {/* Customer Info (Required for Khata, Optional otherwise) */}
             <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>Customer Details (Optional)</Text>
+              <Text style={styles.fieldLabel}>
+                {paymentMode === 'Khata'
+                  ? 'Customer Details (Required for Khata) *'
+                  : 'Customer Details (Optional)'}
+              </Text>
               <TextInput
                 style={[styles.textInput, { marginBottom: 8 }]}
+                value={customerPhone}
+                onChangeText={handlePhoneChange}
+                placeholder="Customer Phone (auto-fills returning customer)"
+                placeholderTextColor={colors.textMuted}
+                keyboardType="phone-pad"
+              />
+              {phoneSuggestions.length > 0 && (
+                <View style={styles.suggestionsList}>
+                  {phoneSuggestions.map((cust) => (
+                    <TouchableOpacity
+                      key={cust.id}
+                      style={styles.suggestionRow}
+                      onPress={() => handleSelectSuggestion(cust)}
+                      activeOpacity={0.75}
+                    >
+                      <Feather name="user" size={13} color={colors.primary} />
+                      <Text style={styles.suggestionName} numberOfLines={1}>
+                        {cust.name || 'Customer'}
+                      </Text>
+                      <Text style={styles.suggestionPhone}>{cust.phone}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              )}
+              <TextInput
+                style={styles.textInput}
                 value={customerName}
                 onChangeText={setCustomerName}
                 placeholder="Customer Name (e.g. Rahul)"
                 placeholderTextColor={colors.textMuted}
-              />
-              <TextInput
-                style={styles.textInput}
-                value={customerPhone}
-                onChangeText={setCustomerPhone}
-                placeholder="Customer Phone (for WhatsApp slip)"
-                placeholderTextColor={colors.textMuted}
-                keyboardType="phone-pad"
               />
             </View>
 
@@ -541,5 +606,33 @@ const styles = StyleSheet.create({
     color: colors.textInverse,
     fontSize: 14,
     fontWeight: '700',
+  },
+  suggestionsList: {
+    backgroundColor: colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: borderRadius.md,
+    marginBottom: 8,
+    overflow: 'hidden',
+  },
+  suggestionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    gap: 8,
+  },
+  suggestionName: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  suggestionPhone: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textSecondary,
   },
 });

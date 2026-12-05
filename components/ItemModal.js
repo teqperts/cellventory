@@ -34,6 +34,30 @@ const INITIAL_FORM = {
   imei: '',
 };
 
+export function computeItemMargin(costPrice, sellingPrice) {
+  const cost = parseFloat(costPrice);
+  const sell = parseFloat(sellingPrice);
+  if (isNaN(cost) || isNaN(sell) || sell < 0 || cost < 0) return null;
+  if (sellingPrice === '' || sellingPrice == null || costPrice === '' || costPrice == null) return null;
+  const profit = sell - cost;
+  const marginPct = sell > 0 ? (profit / sell) * 100 : 0;
+  return {
+    profit,
+    marginPct,
+    isLoss: profit < 0,
+  };
+}
+
+export function validateItemQuantity(quantityValue) {
+  const trimmed = String(quantityValue ?? '').trim();
+  if (!trimmed) return { valid: false, error: 'Quantity is required (enter 0 or more).' };
+  const qty = parseInt(trimmed, 10);
+  if (isNaN(qty) || qty < 0) {
+    return { valid: false, error: 'Quantity must be 0 or greater.' };
+  }
+  return { valid: true, qty };
+}
+
 export default function ItemModal({
   visible = true,
   mode = 'create',
@@ -76,15 +100,15 @@ export default function ItemModal({
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (addAnother = false) => {
     if (!form.category || !form.name) {
       Alert.alert('⚠️ Missing Required Fields', 'Please select a Category and enter an Item Name.');
       return;
     }
 
-    const qty = parseInt(form.quantity, 10);
-    if (isNaN(qty) || qty <= 0) {
-      Alert.alert('⚠️ Invalid Quantity', 'Quantity must be a positive number greater than 0.');
+    const qtyCheck = validateItemQuantity(form.quantity);
+    if (!qtyCheck.valid) {
+      Alert.alert('⚠️ Invalid Quantity', qtyCheck.error);
       return;
     }
 
@@ -98,12 +122,22 @@ export default function ItemModal({
         ]);
       } else {
         await addItem(form);
-        setForm(INITIAL_FORM);
         onSuccess?.();
-        Alert.alert('✅ Saved', 'Item added to inventory successfully!', [
-          { text: 'Close', onPress: onClose },
-          { text: 'Add Another', style: 'cancel' },
-        ]);
+        if (addAnother) {
+          setForm((prev) => ({
+            ...INITIAL_FORM,
+            category: prev.category,
+            brand: prev.brand,
+            part_type: prev.part_type,
+          }));
+          Alert.alert('✅ Saved', 'Item added! Category & brand kept for your next item.');
+        } else {
+          setForm(INITIAL_FORM);
+          Alert.alert('✅ Saved', 'Item added to inventory successfully!', [
+            { text: 'Close', onPress: onClose },
+            { text: 'Add Another', style: 'cancel' },
+          ]);
+        }
       }
     } catch (err) {
       console.error(isEditMode ? 'Failed to update item:' : 'Failed to add item:', err);
@@ -112,6 +146,8 @@ export default function ItemModal({
       setLoading(false);
     }
   };
+
+  const marginInfo = computeItemMargin(form.cost_price, form.selling_price);
 
   const itemForm = (
     <>
@@ -176,7 +212,7 @@ export default function ItemModal({
       <FormSection title="2. Pricing & Stock (Required)">
         <Text style={styles.inputLabel}>Quantity in Stock *</Text>
         <FormInput
-          placeholder="Enter quantity"
+          placeholder="Enter quantity (0 or more)"
           value={form.quantity}
           onChange={(val) => handleChange('quantity', val)}
           keyboard="numeric"
@@ -195,6 +231,18 @@ export default function ItemModal({
           onChange={(val) => handleChange('selling_price', val)}
           keyboard="decimal-pad"
         />
+        {marginInfo && (
+          <View style={[styles.marginPill, marginInfo.isLoss && styles.marginPillLoss]}>
+            <Feather
+              name={marginInfo.isLoss ? 'trending-down' : 'trending-up'}
+              size={14}
+              color={marginInfo.isLoss ? colors.outOfStock : colors.inStock}
+            />
+            <Text style={[styles.marginPillText, marginInfo.isLoss && styles.marginPillTextLoss]}>
+              {marginInfo.isLoss ? 'Loss' : 'Profit'}: ₹{Math.abs(marginInfo.profit).toLocaleString('en-IN')} ({marginInfo.marginPct.toFixed(1)}% margin)
+            </Text>
+          </View>
+        )}
       </FormSection>
 
       <FormSection title="3. Notes (Optional)">
@@ -209,7 +257,7 @@ export default function ItemModal({
 
       <TouchableOpacity
         style={[styles.button, loading && styles.buttonDisabled]}
-        onPress={handleSubmit}
+        onPress={() => handleSubmit(false)}
         disabled={loading}
         activeOpacity={0.8}
       >
@@ -221,6 +269,18 @@ export default function ItemModal({
           </Text>
         )}
       </TouchableOpacity>
+
+      {!isEditMode && (
+        <TouchableOpacity
+          style={[styles.secondaryButton, loading && styles.buttonDisabled]}
+          onPress={() => handleSubmit(true)}
+          disabled={loading}
+          activeOpacity={0.8}
+        >
+          <Feather name="plus-circle" size={16} color={colors.primary} style={{ marginRight: 6 }} />
+          <Text style={styles.secondaryButtonText}>Save & Add Another</Text>
+        </TouchableOpacity>
+      )}
     </>
   );
 
@@ -355,8 +415,46 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 4,
-    marginBottom: 30,
+    marginBottom: 10,
     ...shadows.card,
+  },
+  secondaryButton: {
+    flexDirection: 'row',
+    backgroundColor: colors.surface,
+    borderWidth: 1.5,
+    borderColor: colors.primary,
+    paddingVertical: 13,
+    borderRadius: borderRadius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 30,
+  },
+  secondaryButtonText: {
+    color: colors.primary,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  marginPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.inStockBg,
+    borderRadius: borderRadius.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    marginTop: 4,
+    marginBottom: 6,
+  },
+  marginPillLoss: {
+    backgroundColor: colors.outOfStockBg,
+  },
+  marginPillText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.inStock,
+  },
+  marginPillTextLoss: {
+    color: colors.outOfStock,
   },
   buttonDisabled: {
     opacity: 0.7,
